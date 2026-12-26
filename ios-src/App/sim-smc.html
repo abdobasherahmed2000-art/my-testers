@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>SMC — محاكاة</title>
+<!-- A stand-in for the decrees' site, for the testers of the simulation copy only (المستخدم 26/12: «نسخه كامله simulation copy من البرنامج كله»).
+     Every patient, number and price in it is invented. One file is every page: it draws what its address asks for, with the ids smc.js uses. -->
+<style>
+*{box-sizing:border-box} body{margin:0;font:15px/1.5 Tahoma,Arial,sans-serif;background:#f3f5f7;color:#1d2b3a} .sim{background:#fff3cd;color:#664d03;padding:6px 16px;font-size:13px}
+header{background:#1b5e4a;color:#fff;padding:12px 16px;display:flex;gap:16px;flex-wrap:wrap} header a{color:#fff} main{padding:16px} h1{font-size:20px;margin:0 0 12px}
+table{width:100%;border-collapse:collapse;background:#fff;margin:10px 0} th,td{border:1px solid #d5dee8;padding:8px;text-align:right} th{background:#e2efe9} .red{color:#b00020;font-weight:bold}
+button{font:inherit;border:0;border-radius:6px;padding:8px 14px;background:#1b5e4a;color:#fff;margin:2px} input,select,textarea{font:inherit;padding:8px;border:1px solid #b8c4d0;border-radius:6px;max-width:100%} label{display:inline-block;margin:6px}
+.modal{display:none;position:fixed;top:16px;right:16px;bottom:16px;left:16px;z-index:9;background:#fff;border-radius:10px;padding:16px;overflow:auto;box-shadow:0 0 0 2000px #0006} .modal.on{display:block} .hidden{display:none} form.login{max-width:420px;margin:40px auto;background:#fff;padding:24px;border-radius:12px} form.login input,form.login button{width:100%;margin:6px 0}
+</style></head><body><div class="sim">موقع محاكاة: كل المرضى والأرقام هنا مخترعة</div><div id="root"></div>
+<script>
+(function(){
+'use strict';
+const DRUGS={"3208": ["insulin human mix 70 30", "vial"], "3515": ["Item 3515", "piece"], "4194": ["glimepiride 3mg tablet conida diabenor", "tablet"], "3470": ["metformin 850mg tablet cidophage mepaphage", "tablet"], "3105": ["vildagliptin 50mg metformin 850mg tablet", "tablet"], "4311": ["glimepiride 4mg pioglitazone 30mg tablet", "tablet"], "4213": ["Item 4213", "tablet"], "4986": ["cyanocobalamin vitamin b12 ampoule betolvex", "ampoule"], "5171": ["Item 5171", "tablet"], "3833": ["Item 3833", "tablet"], "2639": ["captopril 25mg tablet prilocapt gypto", "tablet"], "4691": ["captopril 50mg hydrochlorothiazide 25mg tablet", "tablet"], "5077": ["amlodipine 5mg bisoprolol 5mg tablet", "tablet"], "2786": ["bisoprolol 5mg tablet egypro caprol", "tablet"], "2557": ["amlodipine 5mg tablet vasopine adco", "tablet"], "867": ["enalapril 20mg hydrochlorothiazide 12.5mg tablet", "tablet"], "4350": ["Item 4350", "tablet"], "2735": ["Item 2735", "tablet"], "3549": ["nicorandil 20mg tablet randil", "tablet"], "3058": ["glyceryl trinitrate 2.5mg capsule cardiocare", "tablet"], "5326": ["ezetimibe 10mg simvastatin 40mg tablet", "tablet"], "4878": ["clopidogrel 75mg tablet angosmooth borgavix", "tablet"], "307": ["acetyl salicylic acid 75mg tablet", "tablet"], "4605": ["enoxaparin 40mg 0.4ml prefilled syringe", "syringe"], "7051": ["enoxaparin 40mg 0.4ml prefilled syringe", "syringe"], "4738": ["calcium carbonate 1600mg eq. to", "tablet"], "4489": ["ursodeoxycholic acid 250mg capsule ursofalk", "tablet"], "3143": ["esomeprazole 40mg cap tab esmatac", "tablet"], "2903": ["betamethasone clotrimazole gentamicin cream tube", "piece"], "793": ["erythropoietin 4 000 iu vial", "vial"], "4552": ["Human Albumin 20% 50ml vial", "vial"], "5098": ["levothyroxine 100mcg tablet euthyrox", "tablet"], "5100": ["levothyroxine 50mcg tablet euthyrox", "tablet"], "6429": ["Item 6429", "tablet"], "29": ["pantoprazole 40mg tablet futapan pangestazol", "tablet"], "885": ["alfacalcidol 1mcg capsule bone care", "tablet"], "5289": ["iron sucrose 100mg 5ml ampoule", "ampoule"], "4323": ["vitamin b complex free of", "ampoule"], "4193": ["amlodipine 5mg tablet vasopine adco", "tablet"], "2728": ["amlodipine 5mg olmesartan 20mg tablet", "tablet"]}, ITEMS={"617": ["Item 617", "piece"], "851": ["Item 851", "piece"], "735": ["Item 735", "piece"]}, EXAM=['كشف','']; // code: [the site's name, unit], filled in by build.js from the app's card
+const pad=n=>String(n).padStart(2,'0'), iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`, ago=n=>{ const d=new Date(); d.setDate(d.getDate()-n); return iso(d); };
+const dmy=(s,c)=>s.split('-').reverse().join(c), esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])), money=n=>(Math.round(n*100)/100).toFixed(2);
+const $=q=>document.querySelector(q), all=(q,e)=>Array.from((e||document).querySelectorAll(q)), go=u=>{ if(window.SIM_GO) window.SIM_GO(u); else if(u) location.href=u; else location.reload(); };
+const NUM=n=>'2026990000'+pad(n), DEC=n=>'/smc/DecreeTreatmentProcedure/Create/'+n;
+
+// ---------------- the invented patients ----------------
+const KEY='smc-sim-2';
+function first(){
+  const row=(name,qty,unit,total,day,note)=>({name,qty,unit,total,day,note:note||''});
+  const dec=(n,patient,nid,start,value,dx,proc,more)=>Object.assign({id:NUM(n),patient:'مريض تجريبي '+patient,nid,start:ago(start),days:180,value,dx,proc,started:start>5,rows:[],receipts:[]},more);
+  const paid=(id,title,day,rows,status)=>({id:String(id),title,day,status:status||'معتمد - إدارة شئون العلاج',rows});
+  const SUGAR='ارتفاع ضغط الدم - السكر من النوع الثاني', CARE='علاج دوائي ومتابعة', KID='فشل كلوي مزمن';
+  return {next:24070001,list:[
+    dec(1,'أول','29001010100018',2,1500,SUGAR,CARE),
+    dec(2,'تاني','28502020200027',88,3000,SUGAR,CARE,{receipts:[paid(24060002,'مريض تجريبي تاني',ago(86),[row('Metformin 850 mg',90,'tablet',135,ago(86)),row('Bisoprolol 5 mg',90,'tablet',180,ago(86))])]}),
+    dec(3,'تالت','27503030300036',40,6000,KID,'جلسات غسيل كلوي وعلاج شهري',{rows:[row('Alfacalcidol 1 mcg',90,'capsule',99,ago(33))]}),
+    dec(4,'رابع','29504040400045',90,2500,SUGAR,CARE,{receipts:[paid(24060004,'مريض تجريبي رابع',ago(88),[row('Bisoprolol 5 mg',90,'tablet',180,ago(88))]),paid(24069004,'مريض تجريبي رابع',ago(3),[row('كشف',1,'',10,ago(3)),row('Metformin 850 mg',90,'tablet',135,ago(3))],'معلق')]}),
+    dec(5,'خامس','26005050500054',3,1500,SUGAR,CARE,{dead:dmy(ago(1),'/')}),
+    dec(6,'سادس','27006060600063',95,3000,SUGAR,CARE,{closed:true,receipts:[paid(24060006,'مريض تجريبي سادس',ago(93),[row('Metformin 850 mg',90,'tablet',135,ago(93))])]}),
+    dec(7,'سابع','28007070700072',4,3000,'تليف كبدي','علاج بالألبيومين'),
+    dec(8,'تامن','29108080800081',90,600,SUGAR,CARE,{receipts:[paid(24060008,'مريض تجريبي تامن',ago(88),[row('Insulin 70/30',6,'vial',500,ago(88))])]}),
+    dec(9,'أول','29001010100018',10,4000,KID+' مع أنيميا','علاج الانيميا المصاحبه لمرض الفشل الكلوي'),
+    dec(10,'عاشر','28810101000090',2,1500,SUGAR,CARE,{lost:true}),
+    dec(11,'حداشر','28911111100109',2,1500,SUGAR,CARE,{refuse:true}),
+    dec(12,'أول','29001010100018',400,1500,SUGAR,CARE,{receipts:[paid(24050012,'مريض تجريبي أول',ago(390),[row('Bisoprolol 5 mg',90,'tablet',180,ago(390))])]}),
+  ].map(d=>{ d.receipts.forEach(r=>{ const m=+r.day.slice(5,7); const t=`${m} و${m%12+1}و${(m+1)%12+1}`; r.title+=' '+t; r.rows[0].note='تم صرف علاج شهر '+t; }); d.rows.forEach(r=>{ r.note='تم صرف علاج شهر '+ +r.day.slice(5,7); }); return d; })};
+}
+let S; try{ S=JSON.parse(localStorage.getItem(KEY)); }catch(_){} if(!S){ S=first(); keep(); }
+function keep(){ localStorage.setItem(KEY,JSON.stringify(S)); }
+const find=id=>S.list.find(d=>d.id===id), given=d=>d.rows.concat(...d.receipts.map(r=>r.rows)).reduce((s,r)=>s+r.total,0), pending=d=>d.receipts.find(r=>r.status==='معلق');
+
+// ---------------- the pages, as text: the app also fetches a decree's page without opening it ----------------
+const table=(id,heads,rows,empty)=>`<table id="${id}"><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join(''):`<tr><td class="dataTables_empty" colspan="${heads.length}">${empty||'لا توجد بيانات'}</td></tr>`}</tbody></table>`;
+const link=(u,t)=>`<a href="${u}">${t}</a>`;
+const LOGIN='<form id="loginForm" class="login" action="/smc/Home/Index"><h1>تسجيل الدخول</h1><input id="username" name="username" aria-label="اسم المستخدم" placeholder="tester"><input id="password" name="password" type="password" aria-label="كلمة السر" placeholder="x"><button type="submit">دخول</button><div class="text-danger" id="no"></div></form>';
+const LISTHEAD=['رقم القرار','إسم المريض','الرقم القومي','تاريخ القرار','نوع القرار','قيمة القرار','المتبقي','قرار منتهي ؟','الفواتير'];
+const listRow=d=>[link(DEC(d.id),d.id),d.patient,d.nid,d.start,'نفقة دولة',d.value,+money(d.value-given(d)),d.closed?'مغلق':'مفتوح',link('/smc/HospDecreeReceipts/Index/'+d.id,'الفواتير')];
+const modal=(id,title,code,fn,tab,add,save,heads)=>`<div class="modal" id="${id}"><h1>${title}</h1><label>كود <input id="${code}"></label><button type="button" onclick="${fn}()">بحث</button>${table(tab,heads,[],'اكتب الكود ودوس بحث')}<button type="button" id="${add}">0 إضافة</button><button type="button" id="${save}">حفظ</button><button type="button" class="shut">إغلاق</button></div>`;
+function decreePage(d,receipt){
+  const r=receipt&&d.receipts.find(x=>x.id===receipt), rows=r?r.rows:d.rows, wait=pending(d), left=d.value-given(d);
+  if(receipt&&!r) return '<p class="red">الفاتورة غير موجودة</p>';
+  return `<input type="hidden" id="DecreeId" value="${d.id.slice(-5)}"><input type="hidden" id="DecreeDate" value="${d.start.slice(5,7)}/${d.start.slice(8)}/${d.start.slice(0,4)}"><input type="hidden" id="DecreeTotalCost" value="${d.value}"><h1>${r?'مراجعة الفواتير - فاتورة رقم '+r.id:'تنفيذ القرار'}</h1>
+  ${wait&&!r?'<p class="red">إنتبه! توجد فاتورة معلقة</p>':''}<table id="decreeTable"><tbody><tr><td>رقم القرار:</td><td>${d.id}</td><td>إسم المريض:</td><td>${d.patient}</td></tr><tr><td>التشخيص:</td><td>${d.dx}</td><td>الإجراء:</td><td>${d.proc}</td></tr><tr><td>المدة:</td><td>${d.days} يوم</td><td>تاريخ القرار:</td><td>${dmy(d.start,'-')}</td></tr>${d.dead?`<tr><td colspan="4" class="red">هذه الحالة متوفاة بتاريخ وفاة : ${d.dead}</td></tr>`:''}</tbody></table>
+  <button type="button" id="processingBtn" class="${d.started?'hidden':''}">جارى التنفيذ</button><button type="button" id="stopProcessingBtn" class="${d.started?'':'hidden'}">إلغاء بدء التنفيذ</button>
+  <button type="button" id="drugsBtn">صرف دواء</button><button type="button" id="proceduresBtn">إجراء طبي</button><button type="button" id="itemsBtn">المستلزمات الطبية</button><button type="button" id="monthlyRecieptsBtn">فاتورة شهرية</button>
+  ${table('decreeTreatmentProcTable',['الدواء أو الإجراء الطبي','الكمية','التكلفة','تاريخ الصرف','ملاحظات',''],rows.map((x,i)=>[esc(x.name),`${x.qty} ${x.unit}`,money(x.total)+' جنيه',r?dmy(x.day,'-'):x.day,esc(x.note),`<button type="button" class="edit" data-i="${i}">تعديل</button><button type="button" class="off" data-i="${i}">إلغاء</button>`])
+    .concat([['قيمة القرار',d.value,'','','',''],['إجمالي تكلفة الإجراءات العلاجية',money(given(d)),'','','',''],['المتبقي',money(left),'','','','']]))}
+  ${modal('drugsModal','صرف دواء','drugCode','SearchDrugs','drugsEditableTable','addDrugBtn','finishDrugBtn',['','كود','الإسم العلمي','الكمية','التكلفة','تاريخ الصرف','ملاحظات'])}
+  ${modal('procsModal','إجراء طبي / مستلزمات','procCode','SearchProcs','proceduresEditableTable','addProcBtn','finishProcedureBtn',['','كود','إسم الإجراء','الكمية','سعر الإجراء','الإجمالي','تاريخ الصرف','ملاحظات'])}
+  <div class="modal" id="editModal"><h1>تعديل</h1><label>الكمية <input id="DRUGUNITS"></label><label>التكلفة <input id="DECTREATPROCHOSCOST"></label><label>تاريخ الصرف <input id="EXECUTIONDATE"></label><label>ملاحظات <textarea id="NOTES"></textarea></label><button type="button" id="EditModalBtnSave">حفظ</button><button type="button" class="shut">إغلاق</button></div>`;
+}
+const details=(d,r)=>`<div id="divContext"><div>فاتورة علاج رقم ${r.id} قرار وزاري رقم ${d.id} مدة القرار ${d.days} يوم تاريخ الفاتورة ${dmy(r.day,'-')}</div><table><tbody><tr><td>مدين</td><td>بيــان</td><td>كميــة</td><td>وحــدة</td><td>تاريخ الصـــرف</td><td>ملاحظــات</td></tr>
+  ${r.rows.map(x=>`<tr><td>${money(x.total)}</td><td>${esc(x.name)}</td><td>${x.qty}</td><td>${x.unit}</td><td>${dmy(x.day,'/')}</td><td>${esc(x.note)}</td></tr>`).join('')}<tr><td>${money(r.rows.reduce((s,x)=>s+x.total,0))}</td><td>الاجمالـــي</td></tr></tbody></table></div>`;
+const monthly=d=>table('hospDecreeReceiptTblId',['كود','عنوان الفاتورة','تاريخ التسجيل','حالة الفاتورة','تعديل',''],d.receipts.slice().reverse().map(r=>{ const w=r.status==='معلق';
+  return [link('/smc/HospDecreeReceipts/Details/'+r.id,r.id)+`<input type="hidden" name="item.RECEIPTSTATUS" value="${w?'P':'M1'}">`,esc(r.title),dmy(r.day,'/'),r.status,w?link(DEC(d.id)+'?ReceiptId='+r.id,'تعديل'):'',w?`<button type="button" onclick="OpenModel('${r.id}','')">تعديل عنوان الفاتورة</button>`:'']; }));
+
+function page(url){
+  const u=new URL(url,location.origin), p=u.pathname.replace(/\/$/,''), id=(p.match(/\/(\d+)$/)||[])[1]||u.searchParams.get('decreeId'), d=find(id);
+  if(!/(^|; )smc=1/.test(document.cookie)) return {html:LOGIN,on:onLogin};
+  if(/^\/smc(\/Home.*)?$/i.test(p)) return {html:'<h1>الرئيسية</h1><p>'+link('/smc/Decrees','القرارات')+'</p>'};
+  if(/\/Decrees$/i.test(p)) return {html:`<h1>بحث القرارات</h1><label>رقم القرار <input id="decreeID"></label><label>الرقم القومي <input id="NationalID"></label><label>إسم المريض <input id="PatientName"></label><label>من <input id="dateFrom" type="date" value="${ago(1)}"></label><label>إلى <input id="dateTo" type="date" value="${ago(0)}"></label><button type="button" id="searchBtn">بحث</button><div id="found"></div>`,on:onSearch};
+  if(/\/DecreeTreatmentProcedure\/Create\//i.test(p)&&d) return {html:decreePage(d,u.searchParams.get('ReceiptId')),on:()=>onDecree(d,u.searchParams.get('ReceiptId'))};
+  if(/\/DecreeTreatmentProcedure\/Cancel\//i.test(p)&&d) return {html:`<h1>إلغاء</h1><input type="hidden" id="DecTreatProcId" value="${u.searchParams.get('i')}"><input type="hidden" id="ReceiptId" value="${u.searchParams.get('ReceiptId')||''}"><label>سبب الإلغاء <select id="DecTreatProcCancelReason"><option value="">--- اختر ---</option><option value="1">خطأ أثناء التسجيل</option><option value="2">لم يتم الصرف</option></select></label><button type="button" id="btn_save">حفظ</button>`,on:()=>onCancel(d,u.searchParams)};
+  if(/\/HospDecreeReceipts\/Index\//i.test(p)&&d) return {html:'<h1>فواتير القرار</h1>'+table('hospDecreeReceiptsTable',['فاتورة رقم','فاتورة','تاريخ التسجيل','حالة الفاتورة'],d.receipts.map(r=>[link('/smc/HospDecreeReceipts/Details/'+r.id,r.id),esc(r.title),dmy(r.day,'/'),r.status]))};
+  if(/\/HospDecreeReceipts\/Details\//i.test(p)){ const o=S.list.find(x=>x.receipts.some(r=>r.id===id)); if(o) return {html:details(o,o.receipts.find(r=>r.id===id))}; }
+  if(/\/HospDecreeReceipts\/Create$/i.test(p)&&d) return {html:`<h1>فاتورة شهرية</h1><label>عنوان الفاتورة <input id="TITLE" value="${d.patient}"></label><button type="button" id="addBtn">اضافة فاتورة</button><div id="invoices">${table('hospDecreeReceiptTblId',['كود','عنوان الفاتورة','تاريخ التسجيل','حالة الفاتورة','تعديل',''],[])}</div><div class="modal" id="titleModal"><label>عنوان الفاتورة <input id="DecreeTitle"></label><button type="button" id="saveBtn">حفظ</button><button type="button" class="shut">إغلاق</button></div>`,on:()=>onInvoice(d)};
+  return {html:'<h1 class="red">الصفحة غير موجودة</h1><p>'+link('/smc/Decrees','القرارات')+'</p>'};
+}
+
+// ---------------- what the buttons do ----------------
+function onLogin(){ $('#loginForm').addEventListener('submit',e=>{ e.preventDefault(); if($('#username').value.trim()&&$('#password').value==='x'){ document.cookie='smc=1; path=/'; go(); } else $('#no').textContent='اسم المستخدم أو كلمة السر غير صحيحة'; }); }
+function onSearch(){
+  $('#searchBtn').onclick=()=>{ const n=$('#decreeID').value.trim(), i=$('#NationalID').value.trim(), name=$('#PatientName').value.trim(); $('#found').innerHTML='<p>جاري البحث...</p>';
+    setTimeout(()=>{ $('#found').innerHTML=table('requestTable',LISTHEAD,S.list.filter(d=>(!n||d.id.includes(n))&&(!i||d.nid===i)&&(!name||d.patient.includes(name))).map(listRow)); },700); };
+}
+function onDecree(d,receipt){
+  const rows=receipt?d.receipts.find(r=>r.id===receipt).rows:d.rows, here=location.pathname+location.search;
+  $('#processingBtn').onclick=()=>{ d.started=true; keep(); go(); }; $('#stopProcessingBtn').onclick=()=>{ if(given(d)) return alert('لا يمكن الإلغاء بعد الصرف'); d.started=false; keep(); go(); };
+  const openModal=(id,items)=>()=>{ if(!d.started) return alert('يجب بدء التنفيذ أولا'); if(d.closed) return alert('القرار مغلق'); if(!receipt&&pending(d)) return alert('توجد فاتورة معلقة على هذا القرار'); kind=items; setTimeout(()=>$(id).classList.add('on'),200); };
+  let kind=ITEMS, cart=[];
+  $('#drugsBtn').onclick=openModal('#drugsModal'); $('#proceduresBtn').onclick=openModal('#procsModal',{2:EXAM}); $('#itemsBtn').onclick=openModal('#procsModal',ITEMS);
+  $('#monthlyRecieptsBtn').onclick=()=>go('/smc/HospDecreeReceipts/Create?decreeId='+d.id);
+  const day=`<input type="date" value="${ago(0)}">`, note='<textarea></textarea>', box='<input type="checkbox" class="dt-checkboxes">';
+  const show=(tab,found)=>{ setTimeout(()=>{ $(tab+' tbody').innerHTML=found.length?found.map(c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`).join(''):'<tr><td class="dataTables_empty" colspan="8">لا توجد بيانات</td></tr>'; },500); };
+  window.SearchDrugs=()=>{ const c=$('#drugCode').value.trim(), x=DRUGS[c]; show('#drugsEditableTable',x?[[box,c,x[0],'<input type="number" class="Quantity">','<input type="number">',day,note]]:[]); };
+  window.SearchProcs=()=>{ const c=$('#procCode').value.trim(), x=kind[c]; show('#proceduresEditableTable',x?(x===EXAM?[20,10]:[1]).map(p=>[box,c,x[0],'<input type="number" class="Quantity" value="1">',`<input type="number" class="ProcPrice" value="${p}">`,p,day,note]):[]); };
+  $('#proceduresEditableTable').addEventListener('keyup',e=>{ const r=e.target.closest('tr'); r.children[5].textContent=+(r.querySelector('.Quantity').value*r.querySelector('.ProcPrice').value).toFixed(2); });
+  const adder=(tab,b,list,proc)=>()=>{ const t=all(tab+' tbody tr').filter(r=>r.querySelector('.dt-checkboxes:checked')); if(!t.length) return alert('يجب إختيار صنف واحد على الأقل');
+    for(const r of t){ const n=all('input[type=number]',r).map(i=>+i.value), x=list()[r.children[1].textContent], date=r.querySelector('input[type=date]').value; if(!(n[0]>0)||!(n[1]>0)||!date) return alert('أكمل الكمية والتكلفة والتاريخ'); cart.push({name:x[0],unit:x[1],qty:n[0],total:+(proc?n[0]*n[1]:n[1]).toFixed(2),day:date,note:r.querySelector('textarea').value}); }
+    $(b).textContent=cart.length+' إضافة'; alert('تم إضافة الأصناف المختارة'); };
+  $('#addDrugBtn').onclick=adder('#drugsEditableTable','#addDrugBtn',()=>DRUGS); $('#addProcBtn').onclick=adder('#proceduresEditableTable','#addProcBtn',()=>kind,true);
+  $('#finishDrugBtn').onclick=$('#finishProcedureBtn').onclick=()=>{ if(!cart.length) return alert('لم يتم إضافة أي صنف');
+    if(cart.reduce((s,r)=>s+r.total,0)>d.value-given(d)+0.005) return alert('التكلفة أكبر من المتبقي في القرار');
+    if(d.refuse){ d.refuse=false; keep(); alert('حدث خطأ، لم يتم الحفظ'); return go(); }
+    rows.push(...cart); cart=[]; const lost=d.lost; d.lost=false; keep(); if(!lost) setTimeout(()=>go(),300); };
+  all('.off').forEach(b=>b.onclick=()=>{ if(confirm('هل تريد الحذف؟')) go(`/smc/DecreeTreatmentProcedure/Cancel/${d.id}?i=${b.dataset.i}${receipt?'&ReceiptId='+receipt:''}`); });
+  let at=0; all('.edit').forEach(b=>b.onclick=()=>{ const r=rows[at=+b.dataset.i]; $('#DRUGUNITS').value=r.qty; $('#DECTREATPROCHOSCOST').value=money(r.total); $('#EXECUTIONDATE').value=r.day; $('#NOTES').value=r.note; $('#editModal').classList.add('on'); });
+  $('#EditModalBtnSave').onclick=()=>{ const q=+$('#DRUGUNITS').value, t=+$('#DECTREATPROCHOSCOST').value, date=$('#EXECUTIONDATE').value; if(!(q>0)||!(t>=0)||!/^\d{4}-\d\d-\d\d$/.test(date)) return alert('البيانات غير صحيحة'); Object.assign(rows[at],{qty:q,total:t,day:date,note:$('#NOTES').value}); keep(); go(here); };
+}
+function onCancel(d,q){ const r=q.get('ReceiptId'), rows=r?d.receipts.find(x=>x.id===r).rows:d.rows; $('#btn_save').onclick=()=>{ if(!$('#DecTreatProcCancelReason').value) return alert('اختر سبب الإلغاء'); rows.splice(+q.get('i'),1); if(r&&!rows.length) d.receipts=d.receipts.filter(x=>x.id!==r); keep(); go(DEC(d.id)+(r&&rows.length?'?ReceiptId='+r:'')); }; }
+function onInvoice(d){
+  const draw=()=>setTimeout(()=>{ $('#invoices').innerHTML=monthly(d); },300); draw(); let at='';
+  $('#addBtn').onclick=()=>{ if(!d.rows.length) return alert('لا توجد إجراءات لإضافتها للفاتورة'); if(pending(d)) return alert('توجد فاتورة معلقة على هذا القرار'); d.receipts.push({id:String(S.next++),title:$('#TITLE').value,day:ago(0),status:'معلق',rows:d.rows}); d.rows=[]; keep(); draw(); };
+  window.OpenModel=id=>{ at=id; $('#DecreeTitle').value=d.receipts.find(r=>r.id===id).title; $('#titleModal').classList.add('on'); };
+  $('#saveBtn').onclick=()=>{ d.receipts.find(r=>r.id===at).title=$('#DecreeTitle').value; keep(); go(); };
+}
+
+const now=page(location.href), inside=!now.html.startsWith('<form id="loginForm"');
+$('#root').innerHTML=(inside?'<header><a id="dLabel">مرحباً tester</a><a href="/smc/Decrees">القرارات</a><button type="button" id="out">خروج</button></header>':'')+`<main>${now.html}</main>`; if(now.on) now.on();
+if(inside) $('#out').onclick=()=>{ ['/','/smc'].forEach(p=>document.cookie='smc=0; path='+p); go('/smc'); };
+all('.shut').forEach(b=>b.addEventListener('click',()=>b.closest('.modal').classList.remove('on')));
+document.currentScript.remove(); // its words are not the page's
+window.fetch=u=>Promise.resolve({text:()=>Promise.resolve(page(u).html)});
+})();
+</script></body></html>

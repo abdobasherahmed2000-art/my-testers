@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UPA — محاكاة</title>
+<!-- A stand-in for UPA's site, for the testers of the simulation copy only (المستخدم 25/12: «زي محاكاة كده… مش باي داتا حقيقيه»). Every
+     number and name in it is invented. It answers the services the app asks for and has the windows its script presses. -->
+<style>
+*{box-sizing:border-box} body{margin:0;font:15px/1.5 Tahoma,Arial,sans-serif;background:#eef2f6;color:#1d2b3a}
+header{background:#0b4f8a;color:#fff;padding:12px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap} header b{font-size:18px} header span{opacity:.85}
+nav{background:#fff;border-bottom:1px solid #cfd8e2;padding:8px 12px;display:flex;gap:6px;flex-wrap:wrap} nav a{color:#0b4f8a;padding:6px 10px;border-radius:6px;text-decoration:none;border:1px solid #d5dee8}
+nav a.on{background:#0b4f8a;color:#fff} main{padding:16px} h1{font-size:20px;margin:0 0 12px} .sim{background:#fff3cd;color:#664d03;padding:6px 16px;font-size:13px}
+table{width:100%;border-collapse:collapse;background:#fff} th,td{border:1px solid #d5dee8;padding:8px;text-align:right;vertical-align:middle} th{background:#e3ebf3}
+button{font:inherit;border:0;border-radius:6px;padding:8px 14px;background:#0b4f8a;color:#fff;margin:2px} button.y{background:#e0a800;color:#222} button.g{background:#1d8348} button.w{background:#8795a5} button.r{background:#b03a2e}
+input,textarea,select{font:inherit;padding:8px;border:1px solid #b8c4d0;border-radius:6px;background:#fff;min-width:0} label{display:block;margin:10px 0 4px}
+.login{max-width:420px;margin:48px auto;background:#fff;padding:24px;border-radius:12px;box-shadow:0 2px 12px #0002} .login input{width:100%} .login button{width:100%;margin-top:18px;padding:12px}
+.k-window{position:fixed;top:24px;right:24px;bottom:24px;left:24px;z-index:10;background:#fff;border-radius:10px;box-shadow:0 0 0 2000px #0006;overflow:auto} .k-window-titlebar{background:#0b4f8a;color:#fff;padding:10px 16px} .k-window-content{padding:16px}
+.k-step-text{display:inline-block;margin:0 8px 12px;padding:4px 10px;border-radius:12px;background:#e3ebf3} .k-combobox{display:inline-flex} ul.k-list{position:fixed;top:80px;right:15%;left:15%;max-height:60vh;overflow:auto;z-index:30;background:#fff;border:1px solid #888;list-style:none;margin:0;padding:0} .k-list-item{padding:10px 14px;border-bottom:1px solid #eee}
+.swal2-popup{position:fixed;top:28%;right:10%;left:10%;z-index:20;background:#fff;border-radius:12px;padding:20px;text-align:center;box-shadow:0 0 0 2000px #0007} .swal2-title{margin:0 0 10px;font-size:19px} .swal2-cancel{background:#8795a5}
+</style></head><body><div id="root"></div>
+<script>
+(function(){
+'use strict';
+// the WebView of Android 10 and 11 (Chrome 74 and 83) has no replaceChildren
+if(!Element.prototype.replaceChildren) Element.prototype.replaceChildren=function(...k){ this.textContent=''; this.append(...k); };
+const DAY=86400000, iso=d=>new Date(d-new Date(d).getTimezoneOffset()*60000).toISOString().slice(0,10), today=()=>iso(Date.now()), ago=n=>iso(Date.now()-n*DAY), ahead=n=>iso(Date.now()+n*DAY);
+const $=(q,e)=>(e||document).querySelector(q), later=(f,ms)=>setTimeout(f,ms||60);
+const el=(tag,at,...kids)=>{ const e=document.createElement(tag); for(const [k,v] of Object.entries(at||{})) if(k.startsWith('on')) e.addEventListener(k.slice(2),v); else if(v!==null&&v!==undefined) e.setAttribute(k,v); e.append(...kids.flat().map(x=>x instanceof Node?x:String(x))); return e; };
+const btn=(s,f,c)=>el('button',{type:'button',class:c,onclick:f},s);
+const table=(heads,rows)=>el('table',{},el('thead',{},el('tr',{},heads.map(h=>el('th',{},h)))),el('tbody',{},rows.map(r=>el('tr',{},r.map(c=>el('td',{},...[].concat(c)))))));
+
+// ---------------- the invented hospital ----------------
+const STORES={9001:['مخزن رئيسى - النفقة (تجريبي)',null],9002:['صيدلية خارجى - النفقة (تجريبي)',true],9003:['صيدلية داخلى - النفقة (تجريبي)',true],9004:['مخزن رئيسى - الكلى (تجريبي)',null],9005:['صيدلية خارجى - الكلى (تجريبي)',true],9006:['صيدلية داخلى - الكلى (تجريبي)',true]};
+// supply number: name as on the site, form, invented price of one unit, and its boxes [own number, barcode, trade name, maker]
+const GOODS={
+ 40000941:['T31 / Metformin 850mg - Tablet - [Cidophage - Mepaphage SR]','Tablet',1.5,[[150900001,'6220000000011','Cidophage 850','شركة أ']]],
+ 40000207:['T29 / Bisoprolol 5mg - Tablet - [Egypro - Caprol - Bisolock]','Tablet',2,[[150900002,'6220000000028','Egypro 5','شركة ب']]],
+ 40001457:['T29 / Enoxaparin 40mg/0.4ml - Prefilled Syringe - [Clexane 4000IU]','Prefilled Syringe',50,[[150900003,'3580000000035','Clexane 40','شركة ج']]],
+ 40001093:['T25 / Paracetamol 1G/100ml - Vial/Bag (100ml) - [Medalgesic - Rotapyretic]','Vial',20,[[150900004,'6220000000042','Medalgesic','شركة أ']]],
+ 150000585:['T26 / Metronidazole 500mg - Vial/Bag (100ml) - [Flazol (Nile) - Trichogyl (Nasr)]','Vial',10,[[150900005,'6220000000059','Flazol','شركة ب'],[150900015,'6220000000158','Trichogyl','شركة د']]],
+ 150000762:['T25 / Ketorolac 30mg - Ampoule (2ml) - [Ketolac (Amriya)]','Ampoule',5,[[150900006,'6220000000066','Ketolac','شركة د']]],
+ 150006530:['T32 / Ringer Infusion - Bottle (500ml) with Rubber Cap - [Otsuka Egypt]','Bottle with Rubber Cap',12,[[150900007,'6220000000073','Ringer','شركة ب']]],
+ 40000024:['T29 / Adrenaline 1mg/ml - Ampoule (1ml) - [Adrenaline (Egypharma)]','Ampoule',4,[[150900008,'6220000000080','Adrenaline','شركة أ']]],
+ 40000873:['T31 / Levothyroxine 100mcg - Tablet - [Euthyrox]','Tablet',1,[[150900009,'4020000000097','Euthyrox 100','شركة ج']]],
+ 40000491:['T31 / Dexamethasone 8mg/2ml - Ampoule (2ml) - [Dexamethasone (Amriya)]','Ampoule',6,[[150900010,'6220000000103','Dexamethasone','شركة د']]],
+ 150004905:['T32 / Sodium Chloride 0.9% (Normal Saline) Infusion - Bottle (500ml) with Rubber Cap - [Otsuka Egypt]','Bottle with Rubber Cap',11,[[150900011,'6220000000110','Sodium Chloride 0.9%','شركة ب']]],
+ 40000748:['T31 / Insulin Human Mix 70/30 - Vial (10ml) - [Insulinagypt (MUP)]','Vial',60,[[150900012,'6220000000127','Insulinagypt 70/30','شركة أ']]],
+ 40001348:['T30 / Tiemonium 5mg/2ml - Ampoule - [Spasmofree (Adwia)]','Ampoule',7,[[150900013,'6220000000134','Spasmofree','شركة أ']]],
+ 40000733:['T29 / Heparin Sodium 5000 IU - Ampoule (1ml) - [(CID - Nile)]','Ampoule',15,[[150900014,'6220000000141','Heparin Sodium','شركة ب']]],
+ 40000031:['T31 / Alfacalcidol 1mcg - Capsule - [Bone Care]','Capsule',3,[[150900016,'6220000000165','Bone Care','شركة ج']]],
+ 40002220:['T32 / Sodium Chloride 0.9% (Normal Saline) Infusion - Bottle (500ml) (ROM) - [Nasr - Nile]','Bottle (ROM)',9,[[150900017,'6220000000172','Normal Saline','شركة د']]],
+ 40000595:['T31 / Erythropoietin 4,000 IU - Vial - [Epoetin]','Vial',80,[[150900018,'6220000000189','Epoetin 4000','شركة أ']]],
+ 150007590:['Iron Sucrose 100mg/5ml - Ampoule - [Ampofer]','Ampoule',40,[[150900019,'6220000000196','Ampofer','شركة ب']]],
+ 40001627:['T29 / Heparin Calcium 5000 IU - Ampoule - [Cal Heparine 5000 IU]','Ampoule',14,[[150900020,'6220000000202','Cal Heparine','شركة ب']]]};
+const SUPPLIERS={1:'شركة التوريد التجريبية',2:'شركة الأدوية الوهمية'};
+function fresh(){
+ let id=5000; const rows=[], permits=[];
+ const put=(store,code,qty,batch,months,own)=>rows.push({id:++id,store,code:own||code,sup:code,qty,batch,exp:ahead(Math.round(months*30.4)),made:ago(400),pack:0});
+ const permit=(no,store,state,back,items,o)=>permits.push(Object.assign({id:no,store,state,day:ago(back),owner:1,record:state===1?0:no+500000,done:state===18?no+700000:0,on:state===18?ago(back-1):null,
+   lines:items.map(([code,qty,batch,months],i)=>({id:no*10+i,code,qty,batch,exp:ahead(Math.round(months*30.4)),got:state===18?qty:0}))},o));
+ // النفقة
+ put(9002,40000941,150,'SIM-A1',4); put(9002,40000941,250,'SIM-A2',24); put(9002,40000207,340,'SIM-B1',18); put(9002,40001457,20,'SIM-C1',14); put(9002,40000873,1500,'SIM-I1',20);
+ put(9003,40001093,12,'SIM-D1',17); put(9003,150000762,5,'SIM-F1',12); put(9003,150000762,4,'SIM-F0',-1); put(9003,150006530,20,'SIM-G1',22); put(9003,40000024,10,'SIM-H1',9); put(9003,40000491,18,'SIM-J1',16);
+ put(9003,150004905,30,'SIM-K1',19); put(9002,40000748,60,'SIM-L1',11); put(9003,40001348,7,'SIM-M1',15,150900013); put(9003,40001627,6,'SIM-Z1',13);
+ permit(910001,9001,17,1,[[40001457,100,'SIM-C2',26]]); permit(910002,9001,18,3,[[40000873,500,'SIM-I1',20]]); permit(910003,9001,18,1,[[40000491,10,'SIM-J1',16]]);
+ permit(910004,9001,1,0,[[40000748,50,'SIM-L2',21]],{owner:2}); permit(910005,9001,17,90,[],{owner:2,old:true}); permit(920001,9001,17,2,[[150004905,24,'SIM-K2',28]],{sarf:true});
+ // الكلى
+ put(9006,40000733,100,'SIM-N1',10); put(9006,40000031,200,'SIM-O1',20); put(9006,40002220,60,'SIM-P1',12); put(9005,40000595,30,'SIM-Q1',8); put(9006,40000595,20,'SIM-Q2',5); put(9006,150007590,25,'SIM-R1',18); put(9006,40001627,25,'SIM-S1',7);
+ permit(930001,9004,17,1,[[40000733,50,'SIM-N2',25],[40000031,100,'SIM-O2',23]]);
+ return {next:id,rows,permits,basket:{},orders:[],log:[]};
+}
+const load=()=>JSON.parse(localStorage.getItem('sim')||'null')||save(fresh()), save=d=>{ localStorage.setItem('sim',JSON.stringify(d)); return d; };
+const supplyOf=code=>GOODS[code]?+code:+(Object.keys(GOODS).find(k=>GOODS[k][3].some(b=>b[0]===+code))||0);
+const nameOf=code=>(GOODS[supplyOf(code)]||['صنف تجريبي'])[0], boxOf=(code)=>{ const g=GOODS[supplyOf(code)]; return g[3].find(b=>b[0]===+code)||g[3][0]; };
+
+// ---------------- accounts ----------------
+const ALL=['/inventory/inventories','/inventory/Receive','/inventory/AddToStock','/inventory/CreateWithdrawl'];
+const USERS={pharmacist:['صيدلي تجريبي',[...ALL,'/requests/drugs/createPR','/requests/drugs/approvals']],admin:['مدير النظام التجريبي',[...ALL,'/inventory/TransferInventory','/requests/orders-tracking','/inventory/InventoryReport','/inventory/InventoryActions']]};
+let user=null; // in the page's memory only, as on the real site: a reload asks for the login again
+
+// ---------------- the server ----------------
+const ok=(data,length)=>({success:true,data,meta:[{length:String(length===undefined?(data||[]).length:length)}]}), no=errorMsg=>({success:false,data:null,errorMsg});
+const move=(d,row,qty)=>{ const r=d.rows.find(x=>x.id===row); if(!r) return 'الصنف مش في المخزن'; if(!(qty>0)||r.qty<qty) return 'الكمية غير متاحة'; return null; };
+const take=(d,row,qty)=>{ const r=d.rows.find(x=>x.id===row); r.qty-=qty; if(!r.qty) d.rows=d.rows.filter(x=>x!==r); return r; };
+const lineOut=(p,l)=>({id:l.id,sales_item_id:l.code,item_name:nameOf(l.code),name:nameOf(l.code),qty:l.qty,bonus:0,batchnumber:l.batch,expdate:l.exp+'T00:00:00.000Z',mandate:ago(300)+'T00:00:00.000Z',is_local:1,gtin:boxOf(l.code)[1],
+  exec_qty:l.got,item_final_price_no_tax:GOODS[supplyOf(l.code)][2],request_type:p.sarf?16:3,deleviery_date:p.state===1?null:p.day,acceptance_date:p.on});
+const permitOut=p=>({id:p.id,create_date:p.day+'T00:00:00.000Z',requeststatus:p.state===1?'جديد':p.state===17?'تم إستلامه فقط':'تم إستلامه و فحصه',vendor_name:p.sarf?'':SUPPLIERS[p.owner],src_entity:p.sarf?'مديرية تجريبية / مخزن':'',
+  talabemdad:p.sarf?null:800001,owner_entity_id:p.owner,entity_name:'مستشفى تجريبي',request_type:p.sarf?16:3});
+function accept(d,q,sarf){
+  const p=d.permits.find(x=>x.id===q.req&&!!x.sarf===sarf); if(!p||p.done||!p.record) return no('الإذن غير متاح للإستلام');
+  for(const l of p.lines){ const a=(q.accepted||[]).find(x=>x.id===l.id); l.got=a&&a.status===1?a.qty:0; if(l.got) d.rows.push({id:++d.next,store:p.store,code:l.code,sup:l.code,qty:l.got,batch:l.batch,exp:l.exp,made:ago(300),pack:0}); }
+  p.done=p.id+700000; p.state=18; p.on=today(); d.log.unshift(['استلام',p.id,today()]); return ok([]);
+}
+const SERVER={
+  '/config/admin_get_all_user_pages':()=>ok(USERS[user][1].map(route=>({route}))),
+  '/config/my_user_inventories':()=>ok(Object.entries(STORES).map(([id,[name,can]])=>({id:+id,name,can_approve:can}))),
+  'inventory/get_inventory_items_by_warehouse_id':(d,q)=>ok(d.rows.filter(r=>r.store===q.warehouse_id).map(r=>({inventory_transaction_id:r.id,fk_product_id:r.code,gtin:boxOf(r.code)[1],trade_name:boxOf(r.code)[2],upa_product_name:nameOf(r.code),
+    batchnumber:r.batch,expdate:r.exp?r.exp+'T00:00:00.000Z':null,cur_qty:r.qty,mandate:r.made+'T00:00:00.000Z',item_price:GOODS[r.sup][2],dosage_form:GOODS[r.sup][1],is_local:1}))),
+  '/inventory/withdrow_qty_with_reason':(d,q)=>{ const bad=q.trans_list.map(t=>move(d,t.tr_id,t.qty)).find(Boolean); if(bad) return no(bad); q.trans_list.forEach(t=>{ take(d,t.tr_id,t.qty); }); d.log.unshift(['استهلاك',q.comment,today()]); return ok([]); },
+  '/inventory/inventory_transfer_items':(d,q)=>{ const bad=q.trans_list.map(t=>move(d,t.tr_id,t.qty)).find(Boolean); if(bad) return no(bad); q.trans_list.forEach(t=>{ const r=take(d,t.tr_id,t.qty); d.rows.push(Object.assign({},r,{id:++d.next,store:q.dest_warehouse,qty:t.qty})); });
+    d.log.unshift(['نقل عهدة',STORES[q.dest_warehouse][0],today()]); return ok([]); },
+  '/inventory/get_ozon_taslem':(d,q)=>ok(d.permits.filter(p=>!p.sarf&&p.store===q.warehouse_id&&(!q.req_status_id||p.state===q.req_status_id)).map(permitOut)),
+  '/inventory/get_ozon_sarf':(d,q)=>ok(d.permits.filter(p=>p.sarf&&p.store===q.warehouse_id).map(permitOut)),
+  '/purchase/pr/pr_detail':(d,q)=>{ const p=d.permits.find(x=>x.id===q._02_po); if(p) return ok(p.lines.map(l=>lineOut(p,l))); const o=d.orders.find(x=>x.id===q._02_po)||Object.values(d.basket).find(b=>b.id===q._02_po);
+    return ok((o?o.lines:q._02_po===800001?[{id:1,code:40001457,qty:200}]:[]).map(l=>({id:l.id,sales_item_id:l.code,item_name:nameOf(l.code),qty:l.qty}))); },
+  'purchase/po/light_request_par_ch':(d,q)=>{ const p=d.permits.find(x=>x.id===q.rid); return ok(p?[{r_17:p.old?0:p.record,r_18:p.done}]:[]); },
+  '/inventory/get_recipientInvoice_items':(d,q)=>{ const p=d.permits.find(x=>x.record===q.request_id); return ok(p?p.lines.map(l=>lineOut(p,l)):[]); },
+  '/purchase/po/accept_ri':(d,q)=>accept(d,q,false), '/purchase/po/accept_sarf':(d,q)=>accept(d,q,true), '/config/insert_request_rating':()=>ok([]),
+  '/products/search_commercial_product':(d,q)=>{ const s=String(q.name||'').toLowerCase(), out=[];
+    for(const [sup,[name,,,boxes]] of Object.entries(GOODS)) for(const [own,gtin,trade,vendor] of boxes)
+      if((q.parent_id&&(+sup===+q.parent_id||own===+q.parent_id))||(q.gtin&&gtin===String(q.gtin))||(s&&(name+' '+trade).toLowerCase().includes(s))) out.push({id:own,gen:{id:+sup,name},gtin,vendor,manualtradenameen:trade});
+    return ok(out); },
+  '/purchase/pr/my_user_pasket_po':(d,q)=>ok([{id:(d.basket[q._05_warehouse]||{}).id||null,fin_id:1,fin_acnt_name:'حساب تجريبي',can_request:true}]),
+  '/purchase/pr/request_search_products_limit_orders':(d,q)=>{ const s=String(q._01_prod_name||'').toLowerCase();
+    return ok(Object.entries(GOODS).filter(([sup,[name]])=>q.item_code?sup===String(q.item_code):name.toLowerCase().includes(s)).map(([sup,[name]])=>({id:+sup,name,request_unit:10,under_exec:0,need_info:{quarter_need:5000,inv_qty:100,estlam_parent:0,inv_parent:0}}))); },
+  '/purchase/pr/create_purchase_request':(d,q)=>{ const id=++d.next+800000; d.basket[q.dst_inventory_id]={id,lines:[]}; return ok([{create_purchase_request:{id}}]); },
+  '/purchase/pr/upsert_item_to_request':(d,q)=>{ const b=Object.values(d.basket).find(x=>x.id===q.req_id); if(!b) return no('الطلب غير موجود'); b.lines=b.lines.filter(l=>l.code!==q.sales_item_id).concat({id:++d.next,code:q.sales_item_id,qty:q.qty}); return ok([]); },
+  '/purchase/pr/delete_item_from_request':(d,q)=>{ const b=Object.values(d.basket).find(x=>x.id===q.request_id); if(!b) return no('الطلب غير موجود'); b.lines=b.lines.filter(l=>l.id!==q.request_item); return ok([]); },
+  '/purchase/pr/create_pr':(d,q)=>{ const k=Object.keys(d.basket).find(x=>d.basket[x].id===q.request_id); if(!k) return no('الطلب غير موجود'); d.orders.unshift(Object.assign({store:+k,day:today()},d.basket[k])); delete d.basket[k]; return ok([]); }
+};
+/** The reason «فصل» or 111 is done and never answered, «رفض» or 222 is refused: for the testers, whose keyboard has no Arabic. */
+async function server(service,q){
+  await new Promise(r=>setTimeout(r,250+Math.random()*450));
+  if(!user) return no('Request failed with status code 401');
+  const f=SERVER[service]; if(!f) return no('خدمة غير موجودة في المحاكاة: '+service);
+  if(/رفض|222/.test(q.comment||'')) return no('تم رفض العملية');
+  const d=load(), r=f(d,q); if(r.success) save(d);
+  if(/فصل|111/.test(q.comment||'')) return {success:false,data:null,errorMsg:'Server Error(1)'};
+  return r;
+}
+
+// ---------------- the bundle the app's script looks for ----------------
+const at={current_route:{pathname:'/'}};
+const mod={ a:function(service,params){ if(false) throw 'Server Error(1)'; return server(service,params||{}); }, d:function(){ return {route:at.current_route}; } };
+const req=function(){ return mod; }; req.m={11:function(){ return 'nothing here'; },77:function(m,x,r){ /* Server Error(1) */ }};
+window.webpackChunkupa_suite={push:function(c){ c[2](req); }};
+
+// ---------------- windows ----------------
+function win(title,...kids){ const x=el('div',{class:'k-window'},el('div',{class:'k-window-titlebar'},el('div',{class:'k-window-title'},title)),el('div',{class:'k-window-content'},...kids)); document.body.append(x); return x; }
+function ask(title,html,yes,cancel){ const p=el('div',{class:'swal2-popup'},el('h2',{class:'swal2-title'},title),el('div',{class:'swal2-html-container'},...[].concat(html)));
+  const end=f=>()=>{ p.remove(); if(f) later(f); }; p.append(btn('OK',end(yes),'swal2-confirm')); if(cancel!==false) p.append(btn('Cancel',end(cancel),'swal2-cancel')); document.body.append(p); return p; }
+const calls=(title,texts,yes)=>{ const [t,...rest]=texts; if(!t) return yes(); ask(t,title,()=>calls(title,rest,yes)); };
+function combo(id,all){ const i=el('input',{id,readonly:''}); const b=btn('▾',()=>later(()=>{ const u=el('ul',{class:'k-list'},all.map(s=>el('li',{class:'k-list-item',onclick:()=>{ i.value=s; u.remove(); }},s))); document.body.append(u); })); b.className='k-input-button'; return el('span',{class:'k-combobox'},i,b); }
+
+function pin(id){
+  const x=win('التحقق من مدير نظام جهتك (admin) وتأكيد موافقته',el('p',{},'محاكاة: الكود الثابت 1111، والمتغير أي 6 أرقام'),el('label',{},'الكود الثابت'),el('input',{id:'user_pin'}),el('label',{},'الكود المتغير'),el('input',{id:'pin_code'}),el('br'),
+    btn('Ok',()=>later(()=>{ const v=q=>$(q,x).value.trim(); if(v('#user_pin')==='1111'&&/^\d{6}$/.test(v('#pin_code'))){ x.remove(); steps(id); } else ask('بيانات غير صحيحة','راجع الكودين',null,false); },400)),btn('Cancel',()=>x.remove(),'w')); }
+function steps(id){
+  const name=STORES[id][0], list=[]; let step=0, found=[];
+  const x=win('إضافة صنف للرصيد :: '+name), body=$('.k-window-content',x), kind=combo('department_id_ctrl',['أدوية','مستلزمات','أجهزة طبية','معامل']);
+  const draw=rows=>{
+    const kids=[el('div',{},['إختيار الأصناف','مراجعة ( '+list.length+' ) صنف','تأكيد وإعتماد'].map(s=>el('span',{class:'k-step-text'},s))),btn('السابق',()=>{ if(step){ step--; draw([]); } },'w'),btn('التالى',()=>later(()=>{ if(step<2) step++; draw([]); })),btn('إغلاق',()=>x.remove(),'r')];
+    if(step===0) kids.push(el('label',{},'نوع الصنف'),kind,el('label',{},'الباركود GTIN'),el('input',{id:'gtin'}),btn('بحث',()=>later(()=>{ const g=$('#gtin',body).value.replace(/^0+/,''); found=[];
+        if($('input',kind).value==='أدوية') for(const [sup,[n,,,boxes]] of Object.entries(GOODS)) for(const b of boxes) if(b[1].replace(/^0+/,'')===g) found.push(['','',b[1],b[2]],[sup,n,b[1],b[2],b[0]]); draw(found); },500)),
+      table(['#الإمداد','صنف الإمداد','GTIN','الإسم على العبوة',''],rows.map(r=>[...r.slice(0,4),btn('إضافة',()=>form(r))])));
+    if(step===1) kids.push(table(['GTIN','الصنف','الكمية','التشغيلة',''],list.map(i=>[i.gtin,i.name,String(i.qty),i.batch,btn('حذف',()=>{ list.splice(list.indexOf(i),1); draw([]); },'r')])));
+    if(step===2) kids.push(btn('موافقة وإضافة للعهدة',()=>{
+      const cost=list.reduce((s,i)=>s+i.cost,0), say='سيتم إضافة الأصناف إلى العهدة';
+      ask('إضافة الأصناف إلى العهدة',say,()=>ask('تأكيد إضافة إلى العهدة',say,()=>ask('تأكيد نهائى',say,()=>ask('إجمالى التكلفة','إجمالى التكلفة سيكون تقريبا '+cost.toFixed(2)+' عدد الأصناف : '+list.length,()=>{
+        const d=load(); list.forEach(i=>d.rows.push({id:++d.next,store:id,code:i.own,sup:+i.sup,qty:i.qty,batch:i.batch,exp:i.exp,made:i.made,pack:0})); d.log.unshift(['رصيد افتتاحي',name,today()]); save(d);
+        later(()=>ask('تمت الإضافة للعهدة','تمت الإضافة للعهدة بنجاح',()=>{ list.length=0; step=0; draw([]); },false),700); })))); },'g'));
+    body.replaceChildren(...kids); };
+  function form(r){
+    const f={}, sum=()=>{ total.value=String((+f.itemCountPerUnit.value||0)*(+f.mainQtyByUnit.value||0)); cost.value=String(+total.value*(+f.unit_price.value.replace(/,/g,'')||0)); }, box=(id,label)=>[el('label',{},label),el('input',{id})], num=(n,label)=>[el('label',{},label),f[n]=el('input',{name:n,oninput:sum})];
+    const total=el('input',{name:'totalQtyByUnit',readonly:''}), cost=el('input',{name:'total_price',readonly:''}), own=r[4]||0;
+    const y=win('إضافة الصنف ( '+r[3]+' ) للرصيد',el('label',{},'المنشأ'),combo('is_imported_ctrl',['محلي','مستورد']),el('label',{},'الشكل الصيدلي'),combo('fk_dosageform_ctrl',['Ampoule','Vial','Tablet','Capsule','Bottle','Bottle with Rubber Cap','Bottle (ROM)','Prefilled Syringe','Tube']),
+      ...box('batchnumber','رقم التشغيلة'),...box('mandate','تاريخ الإنتاج'),...box('expdate','تاريخ الانتهاء'),...num('forcedprice','السعر الجبري'),...num('pharmaprice','سعر الصيدلي'),...num('unit_price','سعر المناقصة'),...num('tax_percent','الضريبة'),
+      ...num('itemCountPerUnit','عدد الوحدات الصغرى بالعبوة'),...num('mainQtyByUnit','الكمية بالعبوة'),el('label',{},'إجمالي الكمية'),total,el('label',{},'إجمالي التكلفة'),cost,el('br'),
+      btn('إضافة الصنف للمراجعة',()=>{ const v=q=>$(q,y).value.trim(); if(!v('#batchnumber')||!v('#expdate')||!(+total.value>0)) return ask('بيانات ناقصة','كمّل البيانات',null,false);
+        const add=()=>{ list.push({sup:r[0]||0,own:own||supplyOf(r[0]),gtin:r[2],name:r[3],qty:+total.value,batch:v('#batchnumber'),made:v('#mandate')||ago(300),exp:v('#expdate'),cost:+cost.value}); ask('تمت الإضافة','من فضلك لا تنسي استكمال العملية الخطوة 2 و 3 ثم الحفظ',null,false); };
+        if(+cost.value>=1000) ask('تأكيد تكلفة الصنف',cost.value,add,null); else add(); },'g'),btn('رجوع',()=>{ y.remove(); draw(found); },'w')); }
+  draw([]);
+}
+
+// ---------------- pages ----------------
+const contents=id=>{ const rows=load().rows.filter(r=>r.store===id); const x=win('محتويات المخزن: '+STORES[id][0],btn('إغلاق',()=>x.remove(),'w'),table(['الصنف','التشغيلة','الانتهاء','الرصيد'],rows.map(r=>[boxOf(r.code)[2],r.batch,r.exp,String(r.qty)]))); };
+const PAGES={
+  '/inventory/inventories':['الأرصدة',()=>table(['الكود','المخزن','','',''],Object.entries(STORES).map(([id,[name,can]])=>[id,name,btn('محتويات المخزن',()=>contents(+id)),can?btn('إضافة أصناف رصيد صفرى',()=>pin(+id),'y'):'',btn('تأكيد مطابقة المخزن',()=>ask('تأكيد مطابقة المخزن','محاكاة: الزرار ده مابيعملش حاجة هنا',null,false))]))],
+  '/inventory/Receive':['استلام مبدئي',()=>table(['الإذن','التاريخ','الحالة','المورد'],load().permits.map(p=>{ const o=permitOut(p); return [String(p.id),p.day,o.requeststatus,o.vendor_name||'مديرية تجريبية']; }))],
+  '/inventory/AddToStock':['لجان الفحص ( وارد )',()=>table(['الإذن','نوع الصرف','المخزن',''],load().permits.filter(p=>p.state===17&&!p.old).map(p=>[String(p.id),p.sarf?'تحويل صرف':'إذن تسليم',STORES[p.store][0],btn('تفاصيل',()=>inspect(p.id))]))],
+  '/inventory/CreateWithdrawl':['تسجيل إستهلاك',()=>table(['المخزن',''],Object.entries(STORES).map(([id,[name]])=>[name,btn('الأصناف',()=>withdraw(+id))]))],
+  '/inventory/TransferInventory':['نقل عهدة',()=>table(['المخزن',''],Object.entries(STORES).map(([id,[name]])=>[name,btn('محتويات المخزن',()=>contents(+id))]))],
+  '/requests/drugs/createPR':['إنشاء طلبات شراء (إمداد)',()=>table(['المخزن','السلة',''],Object.entries(STORES).filter(([,s])=>s[1]===null).map(([id,[name]])=>{ const b=load().basket[id]; return [name,b?b.lines.length+' صنف':'فاضية',b&&b.lines.length?btn('تنفيذ السلة',()=>ask('تنفيذ السلة',['ملف (اختياري): ',el('input',{type:'file'})],()=>{ const d=load(); SERVER['/purchase/pr/create_pr'](d,{request_id:b.id}); save(d); later(()=>ask('تم إنشاء الطلب بنجاح','رقم الطلب: '+b.id,draw,false)); }),'g'):'']; }))],
+  '/requests/drugs/approvals':['متابعة طلبات الإمداد',()=>table(['الطلب','التاريخ','الأصناف'],load().orders.map(o=>[String(o.id),o.day,String(o.lines.length)]))],
+  '/requests/orders-tracking':['تتبع الطلبات',()=>table(['الطلب','التاريخ','الأصناف'],load().orders.map(o=>[String(o.id),o.day,String(o.lines.length)]))],
+  '/inventory/InventoryReport':['تقرير المخزون',()=>table(['الصنف','المخزن','الرصيد'],load().rows.map(r=>[boxOf(r.code)[2],STORES[r.store][0],String(r.qty)]))],
+  '/inventory/InventoryActions':['سجل حركة المخزن',()=>table(['النوع','البيان','التاريخ'],load().log.map(l=>l.map(String)))]
+};
+function inspect(id){ const p=load().permits.find(x=>x.id===id), boxes=p.lines.map(l=>[l,el('input',{type:'checkbox'}),el('input',{type:'number',value:l.qty,style:'width:90px'})]);
+  const x=win('فحص الإذن '+id,table(['','الصنف','التشغيلة','الكمية (Max)'],boxes.map(([l,c,q])=>[c,boxOf(l.code)[2],l.batch,[q,' / '+l.qty]])),btn('قبول ما تم إختياره',()=>calls('سيتم إستلام الكمية المختارة',['تأكيد إستلام الأصناف','سيتم إستلام الكمية المختارة','تأكيد نهائى'],()=>{
+    const d=load(); accept(d,{req:id,accepted:boxes.map(([l,c,q])=>({id:l.id,qty:Math.min(+q.value||0,l.qty),status:c.checked?1:0}))},!!p.sarf); save(d); x.remove(); ask('تم إضافة الصنف إلى العهدة','الأصناف اللي من غير علامة اتسجلت مرفوضة',draw,false); }),'g'),btn('إغلاق',()=>x.remove(),'w')); }
+function withdraw(id){ const rows=load().rows.filter(r=>r.store===id), boxes=rows.map(r=>[r,el('input',{type:'number',style:'width:90px'}),el('input',{type:'number',value:1,style:'width:70px'})]);
+  const x=win('أصناف الصرف: '+STORES[id][0],table(['الصنف','التشغيلة','الرصيد','الكمية','المدة'],boxes.map(([r,q,n])=>[boxOf(r.code)[2],r.batch,'Max : '+r.qty,q,n])),btn('تنفيذ الإستهلاك',()=>{ const list=boxes.filter(([,q])=>+q.value>0).map(([r,q])=>({tr_id:r.id,qty:+q.value})), why=el('textarea',{placeholder:'برجاء إدخال سبب الصرف'});
+    if(!list.length) return ask('مفيش كمية','اكتب الكمية قدام الصنف',null,false);
+    ask('تأكيد تنفيذ الصرف',[why],()=>{ const d=load(), r=SERVER['/inventory/withdrow_qty_with_reason'](d,{comment:why.value,trans_list:list}); if(r.success){ save(d); x.remove(); } ask(r.success?'تمت خصم الأصناف من العهدة':'خطأ فى الخصم للعهدة',r.success?'✓':r.errorMsg,draw,false); }); },'g'),btn('إغلاق',()=>x.remove(),'w')); }
+
+// ---------------- frame ----------------
+function login(){
+  const u=el('input',{name:'username',autocomplete:'off'}), p=el('input',{type:'password',name:'password'}), bad=el('p',{style:'color:#b03a2e'});
+  $('#root').replaceChildren(el('div',{class:'sim'},'محاكاة للتجربة: مش موقع UPA الحقيقي، وكل الأرقام وهمية'),el('div',{class:'login'},el('h1',{},'تسجيل الدخول'),el('label',{},'إسم المستخدم'),u,el('label',{},'كلمة المرور'),p,bad,
+    btn('دخول',()=>{ const who=u.value.trim().toLowerCase(); if(!USERS[who]||!p.value) return bad.textContent='بيانات الدخول غير صحيحة'; bad.textContent=''; later(()=>{ user=who; if(!PAGES[location.hash.slice(1)]) location.hash='#/inventory/inventories'; draw(); },700); }),
+    el('p',{},'للتجربة: pharmacist (صيدلي) أو admin (مدير النظام)، وأي كلمة مرور')));
+}
+function draw(){
+  if(!user) return login();
+  const path=location.hash.slice(1)||'/', page=USERS[user][1].includes(path)&&PAGES[path]; at.current_route={pathname:path};
+  document.querySelectorAll('.k-window,.swal2-popup,ul.k-list').forEach(x=>x.remove()); // the site's windows go with their page
+  $('#root').replaceChildren(el('div',{class:'sim'},'محاكاة للتجربة: كل الأرقام وهمية'),el('header',{},el('b',{},'الهيئة المصرية للشراء الموحد'),el('span',{},USERS[user][0])),el('nav',{},USERS[user][1].map(p=>el('a',{href:'#'+p,class:p===path?'on':null},PAGES[p][0]))),
+    el('main',{},page?[el('h1',{},page[0]),page[1]()]:[el('h1',{},'الصفحة دي مش متاحة للحساب ده')]));
+}
+window.addEventListener('hashchange',draw); draw();
+})();
+</script></body></html>
