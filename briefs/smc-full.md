@@ -106,6 +106,12 @@ the keyboard over the buttons or the lower boxes on a small screen, a white page
 counting words («3 تشغيلة», «7 صنف»), and an invoice with only «كشف» whose note still names the months (the pharmacist is asked about it).
 iPhone only: where a mission says `adb`, use the iOS tools (`bash scripts/ios/gesture.sh relaunch` closes the app and opens it again). iOS may offer to save the password: «Not Now».
 Android: tap ONCE on a box that holds a number and type; the new number has to replace the old one. Use `adb shell input text` for them, not type.py.
+Also known: a dispense dated before an item's opening balance shows in its history and does not change the balance (the pharmacist's rule: the stock starts at the opening balance), and months 1,2,3 after an invoice of 9,10,11 when the dispense date is after the 25th.
+Q1. Decree …04 and …02 after its invoice: «رجوع» on the question «فاتورة معلقة» goes back to the search page.
+Q2. Decree …04, «عدّل أصنافها»: after a row is changed or taken off, «خلصت» brings back the dispense page with the new rows and the new «المتبقي في القرار», the same as after a new search.
+Q3. The date of an invoice row: «23/12/202690» is refused in clear words; «23/12/2026» is taken.
+Q4. «جرد اليوم (N)» opens to N items. Q5. Chips under «المتبقي بعد الصرف» and on an item's card go on to a second line; none is cut; the date of a kidney line stays in one piece.
+Q6. Dates on «رصيد افتتاحي»: tap once and type, the new date replaces the old one (Android).
 R1. A dispense that was cut short keeps its ticket: in the middle of a save (after the first row went in) close the app, open it, «كمّل عليه», review and save. The ticket number is NOT asked again;
     «الجرد», history of both items: the same ticket number. The next decree gets the next number.
 R2. That resumed invoice has «تم صرف علاج شهر …» ONCE over all its rows (the «كشف» row when there is one). An invoice that was not cut short has it once too.
@@ -118,11 +124,11 @@ N1. «اخصم الزيادة» (review of الكلى): 0 as the quantity has to
 N4. After every write read the balances of the pretend site («افتح موقع UPA», «محتويات المخزن»): before ± the quantity, exactly once.
 
 ## Missions. Yours, by persona, in this order; when they are done, whatever your persona would try next
-- layla (Android): U1 up to «رصيد افتتاحي», R3, R4, U6, U10.
-- olga (Android): S11, S13, S14, S12.
-- felipe (Android): S2 with R1 and R2, R5, R6 with S4, S8, S10.
+- layla (Android): Q6 with U1, U2, U3, N4.
+- olga (Android): Q4 with S11 (…07), S13 in الكلى, then U4, N1, U5.
+- felipe (Android): Q1, Q2, Q3 with S4, Q5 with S10, S9, S6.
 - amira (iPhone): U1, R3, R4, U2, U3, U4, N1.
-- noah (iPhone): S1, S2 with R1 and R2, S3, R5, R6, S10.
+- noah (iPhone): S1, S2 with R1 and R2, S3, Q1, Q2, Q3 with S4, R5, S10.
 S1. Login (once with a wrong password). Decree …01: add 3470 and 2786, distribute for 3 months. Expected 9 strips each: 135 and 180, no «كشف», title of the
    invoice = patient's name + three months. Go through the review, save on the site («تعبئة»/save button), watch the progress, and look at the
    receipt it opens. Then «الجرد»: سيدوفاج 26 and كونكور 21, once.

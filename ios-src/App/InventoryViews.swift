@@ -278,9 +278,9 @@ struct TodayCount: View {
     @State private var isOpen = false
     var body: some View {
         let day = Day.today()
-        let keys = Stock.dispensedOn(m.stock.all, custody, day)
+        let keys = Stock.dispensedOn(m.stock.all, custody, day).filter { bal[$0] != nil } // no opening balance = nothing to count against
         let out = Dictionary(Stock.tamheedi(m.stock.all, custody, day).map { ($0.key, $0.total) }, uniquingKeysWith: { a, _ in a })
-        let rows = keys.compactMap { k in items.first { $0.key == k } }.filter { bal[$0.key] != nil }
+        let rows = keys.compactMap { k in items.first { $0.key == k } }
         Button { isOpen.toggle() } label: { Text("جرد اليوم (\(keys.count))  \(isOpen ? "▲" : "▼")").modifier(Wide()) }.buttonStyle(.bordered)
         if isOpen {
             if keys.isEmpty { Text("لسه مفيش صرف النهارده").font(.footnote).foregroundStyle(.secondary) }

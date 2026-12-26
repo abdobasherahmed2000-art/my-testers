@@ -793,14 +793,17 @@ extension AppModel {
 
     func pickInvoiceLine(_ href: String) async {
         if !(await site.open(href)) { log("ما قدرتش أفتح الفاتورة"); return }
-        let rows = (await engine.evalJ("SMC.readSavedLines()"))["rows"].items.filter { $0["editAvailable"].isTrue }.map { r in
+        let page = (await engine.evalJ("SMC.readSavedLines()"))["rows"].items
+        let rows = page.filter { $0["editAvailable"].isTrue }.map { r in
             InvoiceRow(index: Int(r["index"].double ?? 0),
-                       name: r["cells"].items.map { $0.str }.filter { !$0.isBlankK && !AppModel.siteActions.contains($0) }.prefix(4).joined(separator: "  ·  "),
+                       name: AppModel.pieces(Array(r["cells"].items.map { $0.str }.filter { !$0.isBlankK && !AppModel.siteActions.contains($0) }.prefix(4))),
                        canCancel: r["cancelAvailable"].isTrue, line: AppModel.rowText(r))
         }
-        if rows.isEmpty { log("مفيش صنف في الفاتورة ينفع يتعدل"); return }
+        // the page behind shows these rows and المتبقي as they were before the edit
+        let old = prepared.map { p in screen == .dispense && Rx(#"ReceiptId=(\d+)"#).find(href)?.groups[1] == p.pendingReceipt?.receipt && p.pendingLines != page.map { AppModel.rowText($0) } } ?? false
+        if rows.isEmpty { if old { await refreshSaved() }; log("مفيش صنف في الفاتورة ينفع يتعدل"); return }
         ask("اختار الصنف اللي يتعدل", "", rows.map { r in DialogButton(label: r.name) { self.pickInvoiceAction(href, r, rows.map { $0.index }) } } +
-            [DialogButton(label: "خلصت", role: .cancel)])
+            [DialogButton(label: "خلصت", role: .cancel) { if old { self.job { await self.refreshSaved() } } }])
     }
 
     private func pickInvoiceAction(_ href: String, _ r: InvoiceRow, _ all: [Int]) {
@@ -819,6 +822,8 @@ extension AppModel {
 
     // MARK: shared steps
 
+    /** Pieces of a row side by side; each keeps its own direction («135.00 جنيه» beside «23-12-2026»). */
+    static func pieces(_ xs: [String]) -> String { xs.map { "\u{2068}\($0)\u{2069}" }.joined(separator: "  ·  ") }
     static func rowText(_ row: J) -> String { row["cells"].items.map { $0.str }.joined(separator: " · ") }
 
     /** The rows of the open page; nil when its table is not there. */

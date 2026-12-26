@@ -169,8 +169,8 @@ public enum InvoiceMonths {
 
 /** Helpers for editing a saved invoice line: the site's date field and the month note follow the new date. */
 public enum InvoiceEdit {
-    private static let iso = Rx(#"^(\d{4})-(\d{1,2})-(\d{1,2})"#)
-    private static let dmy = Rx(#"^(\d{1,2})[-/](\d{1,2})[-/](\d{4})"#)
+    private static let iso = Rx(#"^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)"#)
+    private static let dmy = Rx(#"^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?!\d)"#)
     private static let MONTH_NOTE = "تم صرف علاج شهر"
 
     public static func parseDate(_ s: String) -> Day? {

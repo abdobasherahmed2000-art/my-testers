@@ -498,7 +498,7 @@ struct ItemCard: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(e.name.ifBlank("صنف \(e.code)")).font(.headline).foregroundStyle(off ? .secondary : .primary)
-                    Text(e.packPrice.map { "كود \(e.code) · \($0.plain) للعلبة" } ?? "كود \(e.code) · مفيش سعر").font(.footnote).foregroundStyle(e.packPrice == nil ? .orange : .secondary)
+                    Text(e.packPrice.map { "كود \(e.code) · \($0.plain) ج للعلبة" } ?? "كود \(e.code) · مفيش سعر").font(.footnote).foregroundStyle(e.packPrice == nil ? .orange : .secondary)
                     if let w = DiagnosisSuggest.diabetesWarning(p.context.diagnosisText, e) { Text("⚠ \(w)").font(.footnote).foregroundStyle(.red) }
                     let sizes = CodeResolver.resolve(e.code).variants
                     if sizes.count > 1 {
@@ -774,7 +774,7 @@ struct SavedRow: View {
         Card {
             if let a = cells.getOrNull(0) { Text(a).bold() }
             if let b = cells.getOrNull(1) { Text(b).font(.subheadline) }
-            if cells.count > 2 { Text(cells.dropFirst(2).joined(separator: "  ·  ")).font(.footnote).foregroundStyle(.secondary) }
+            if cells.count > 2 { Text(AppModel.pieces(Array(cells.dropFirst(2)))).font(.footnote).foregroundStyle(.secondary) }
             HStack {
                 Button { m.editSaved(index, line, href: href, all: all) } label: { Text("تعديل").modifier(Wide()) }.buttonStyle(.bordered).disabled(m.busy)
                 Button { m.cancelSaved(index, line, href: href) } label: { Text("إلغاء").modifier(Wide()) }.buttonStyle(.bordered).tint(.red).disabled(m.busy)
