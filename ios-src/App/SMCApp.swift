@@ -418,6 +418,7 @@ struct DispenseView: View {
             }
         }
         let live = m.lines.filter { !$0.declined && !$0.unavailable && $0.packs > 0 }.map { $0.date ?? m.today }
+        if p.pendingHref() != nil && !p.pendingLines.isEmpty { Text("⚠ ليه فاتورة معلقة رقم \(p.pendingReceipt?.receipt ?? "")؛ أصنافها تحت").bold().foregroundStyle(.orange) }
         ForEach(DispenseFlow.earlyNotes(p, live.isEmpty ? [m.today] : live), id: \.self) { Text("⚠ \($0)").bold().foregroundStyle(.orange) }
         PastCard(p: p, plan: plan)
         if plan.delayMonths > 0 { Text("تأخير \(plan.delayDays) يوم = اتخصم \(plan.delayMonths) شهر").font(.footnote).foregroundStyle(.orange) }

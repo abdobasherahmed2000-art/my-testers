@@ -279,7 +279,7 @@ extension UpaModel {
     /** The typed quantity, or nil with the reason on its box. */
     private func quantity(_ e: UpaBox, _ dated: Int) -> Int? {
         guard let q = e.whole(blank: 0) else { return nil }
-        if q > dated { e.error = "UPA فيه \(dated) بس صالح"; return nil }
+        if q > dated { e.error = "فيه \(dated) بس صالح للصرف على UPA"; return nil }
         return q
     }
 

@@ -114,7 +114,7 @@
     put(pin, fixed); put(w.querySelector('#pin_code'), changing); await nap(200);
     button(w, 'Ok').click();
     const end = await until(() => asked() || (UPA.where() !== 'pin' && UPA.where() && 'in'), 20000);
-    if (end !== 'in') { answer(true); throw end || LATE; }
+    if (end !== 'in') { answer(true); throw end ? 'UPA رفض الكودين («' + end + '»). راجع الكود الثابت، واكتب المتغير الجديد' : LATE; }
     return UPA.where();
   });
 

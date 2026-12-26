@@ -512,6 +512,9 @@ public enum DispenseFlow {
         }
     }
 
+    /** The months are written already on a row that goes into the same invoice. كلى: each month has its own note. */
+    public static func monthNoted(_ p: Prepared) -> Bool { p.addToPending || (p.kidney == nil && p.savedBefore.contains { $0.contains("تم صرف علاج شهر") }) }
+
     /** «كمّل» after the app closed in the middle of a save: [lines] without those the site holds already. */
     public static func notYetSaved(_ lines: [DraftLine], _ saved: [String], _ date: Day) -> [DraftLine] {
         var page = saved

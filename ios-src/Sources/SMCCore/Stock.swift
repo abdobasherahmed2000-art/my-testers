@@ -122,6 +122,15 @@ public enum Stock {
 
     public static let REV = "rev|"
 
+    /** The tickets given on [day], one «decree|day=number» a line, kept on the phone: «كمّل عليه» after the app closed goes on with the same one. */
+    public static func ticketOf(_ text: String, _ decree: String, _ day: Day) -> Int? {
+        let k = "\(decree)|\(day.iso)="
+        return text.linesK.first { $0.hasPrefix(k) }.flatMap { Int($0.dropFirst(k.count)) }
+    }
+    public static func withTicket(_ text: String, _ decree: String, _ day: Day, _ ticket: Int) -> String {
+        (text.linesK.filter { $0.contains("|\(day.iso)=") && !$0.hasPrefix("\(decree)|") } + ["\(decree)|\(day.iso)=\(ticket)"]).joined(separator: "\n")
+    }
+
     /**
      * The id a movement goes up with. The same row entered again after it was cancelled or taken back is a new movement, so it
      * gets «|2», «|3»…; a row that still counts keeps its id and is not deducted twice. [again]: a second equal row for sure.

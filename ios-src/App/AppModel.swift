@@ -58,7 +58,10 @@ final class AppModel: ObservableObject {
     /** الجرد opens with the month-end report. */
     var invMonthEnd = false
     /** One ticket per dispense: «كمّل» after a stop keeps the number the first part got. */
-    var stockTickets: [String: Int] = [:]
+    var stockTickets: String { // kept when the app closes: «كمّل عليه» goes on with the same number (testers 27/12)
+        get { UserDefaults.standard.string(forKey: "stock.tickets") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "stock.tickets") }
+    }
 
     @Published var accounts: [SavedAccounts.Account] = SavedAccounts.decode(Keychain.read())
     private var current: (String, String)? = nil
@@ -539,7 +542,10 @@ final class AppModel: ObservableObject {
         guard let p = prepared, screen == .review, !p.addToPending, p.savedBefore.isEmpty, p.pendingLines.isEmpty else { return }
         // an item refused, not available or cut to 0 gets its own note
         let given = Set(lines.filter { $0.packs > 0 || $0.declined || $0.unavailable || p.kidney == nil }.map { $0.entry.code })
-        guard let dx = DiagnosisSuggest.untreated(p.context.diagnosisText, given, extraNotes, p.context.procedureText).first(where: { !askedDiagnoses.contains($0) }) else { return }
+        guard let dx = DiagnosisSuggest.untreated(p.context.diagnosisText, given, extraNotes, p.context.procedureText).first(where: { d in
+            // what he kept after «العلاج مش مطابق لنوع السكر» is a treatment of it
+            !askedDiagnoses.contains(d) && !lines.contains { $0.packs > 0 && DiagnosisSuggest.diabetesWarning(d, $0.entry) != nil }
+        }) else { return }
         askedDiagnoses.insert(dx)
         ask("⚠ تشخيص من غير علاج", "«\(dx)» ما اتصرفلوش علاج ومفيش ملاحظة بالسبب.\n\nتضيف ملاحظة؟", [
             DialogButton(label: "أيوه") { self.screen = .dispense; self.missingFor = dx },
@@ -552,7 +558,7 @@ final class AppModel: ObservableObject {
         // no new item while rows wait on the decree page = an invoice over them (no كشف of its own)
         let overSaved = lines.isEmpty && !p.savedBefore.isEmpty && !p.addToPending && p.exam != true
         var noMonth = plan; noMonth.monthNote = ""
-        let rows = reviewRows ?? (overSaved ? [] : DispenseFlow.siteRows(p.addToPending ? noMonth : plan, lines, extraNotes: extraNotes))
+        let rows = reviewRows ?? (overSaved ? [] : DispenseFlow.siteRows(DispenseFlow.monthNoted(p) ? noMonth : plan, lines, extraNotes: extraNotes))
         let kidneyMonths = p.kidney != nil && (plan.allowedMonths > 0 || rows.isEmpty)
             ? KidneyRules.pendingMonths(p.savedBefore + rows.compactMap { $0.date?.iso }, rows.isEmpty ? nil : today) : []
         let makeInvoice = invoiceChoice ?? (rows.isEmpty || p.kidney == nil || kidneyMonths.isEmpty || KidneyRules.invoiceDue(kidneyMonths, plan.remainingDays))

@@ -105,9 +105,9 @@ extension AppModel {
         var h = hooks()
         // the كشف is no stock item
         if !stock.configured || rows.allSatisfy({ $0.scope == DispenseFlow.PROC }) { return (h, nil) }
-        let key = "\(decreeIdOf(p.decreeHref) ?? decreeKey(p))|\(Day.today().iso)"
-        var ticket = stockTickets[key]
-        if ticket == nil { ticket = await askTicket(custodyOf(p), "N", Day.today()); if let t = ticket { stockTickets[key] = t } }
+        let decree = decreeIdOf(p.decreeHref) ?? decreeKey(p), day = Day.today()
+        var ticket = Stock.ticketOf(stockTickets, decree, day)
+        if ticket == nil { ticket = await askTicket(custodyOf(p), "N", day); if let t = ticket { stockTickets = Stock.withTicket(stockTickets, decree, day, t) } }
         let t = ticket
         h.onSaving = { row, before in
             await MainActor.run { row.scope == DispenseFlow.PROC || self.stock.saving(self.movementOf(p, row, t, dispensed), before) }

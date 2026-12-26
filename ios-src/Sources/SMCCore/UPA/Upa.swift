@@ -465,8 +465,14 @@ public enum Upa {
         var s = digits.findAll(ArabicDigits.toAscii(text)).map { $0.value }; if s.first?.count == 4 { s.reverse() }
         let n = s.compactMap { Int32($0).map { Int($0) } }; if n.count != s.count { return nil }
         func year(_ y: Int) -> Int { y < 100 ? 2000 + y : y }
-        if n.count == 2 { guard (1...12).contains(n[0]), (1...9999).contains(year(n[1])) else { return nil }; let m = YearMonth(year(n[1]), n[0]); return end ? m.atEndOfMonth : m.atDay(1) }
-        return n.count == 3 ? Day(year(n[2]), n[1], n[0]) : nil
+        guard n.count == 2 || n.count == 3, (2000...2050).contains(year(n[n.count - 1])) else { return nil } // «1/202812» is a slip of the finger
+        if n.count == 2 { guard (1...12).contains(n[0]) else { return nil }; let m = YearMonth(year(n[1]), n[0]); return end ? m.atEndOfMonth : m.atDay(1) }
+        return Day(year(n[2]), n[1], n[0])
+    }
+    /** A unit's price as he typed it, "" when it can't be one. */
+    public static func price(_ text: String) -> String {
+        let p = Decimal(exact: ArabicDigits.toAscii(text).trimmedK.replacingOccurrences(of: "٫", with: ".").replacingOccurrences(of: ",", with: "."))
+        return p.flatMap { $0 > 0 && $0 < 100_000 ? $0.plain : nil } ?? ""
     }
     /** One line of a permit as «وارد» of the app, nil when it is not whole strips. Its id is the permit's, letter for letter as on Android, so the same permit never counts twice. */
     public static func incoming(_ permit: Int, _ line: Int, _ qty: Int, _ link: UpaLink, _ item: StockItem, _ day: Day, _ by: String, _ at: Int64) -> Movement? {

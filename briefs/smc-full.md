@@ -99,24 +99,30 @@ Budget: about 80 actions. Judge numbers first: a wrong quantity, total, month no
 never changes again, or a button that does nothing is major; losing data or a crash is a blocker.
 Every tester also makes a table «button | screen | what it did | ok?» of EVERY button met on the screens of the missions.
 
-## This round: the last one, over both versions
-Android is 1.7.5 and is always dark; the iPhone version is 0.9.0 and follows the phone's theme. Both have the same rules; a rule that works on one and not on the other is a finding.
+## This round: what the testers of the last one found was repaired; look at that first
+Android is 1.7.6 and is always dark; the iPhone version is 0.9.1 and follows the phone's theme. Both have the same rules; a rule that works on one and not on the other is a finding.
 Known, do not report again: touch targets under 48 dp, the version read as "sim-…", the English date picker, the dispense date that stays for the next decree (the pharmacist's choice),
-the keyboard over the buttons on a small screen with large text, a white page before UPA's login, UPA's home buttons moving while it loads, and on Android right-to-left order everywhere.
+the keyboard over the buttons or the lower boxes on a small screen, a white page before UPA's login, UPA's home buttons moving while it loads, UPA's login boxes without a name, on Android right-to-left order everywhere,
+counting words («3 تشغيلة», «7 صنف»), and an invoice with only «كشف» whose note still names the months (the pharmacist is asked about it).
 iPhone only: where a mission says `adb`, use the iOS tools (`bash scripts/ios/gesture.sh relaunch` closes the app and opens it again). iOS may offer to save the password: «Not Now».
-Boxes that hold a number: tap ONCE and type; the new number has to replace the old one. On Android use `adb shell input text` for them, not type.py.
-Repaired lately and never looked at by a tester, so everybody checks these when a mission passes there:
+Android: tap ONCE on a box that holds a number and type; the new number has to replace the old one. Use `adb shell input text` for them, not type.py.
+R1. A dispense that was cut short keeps its ticket: in the middle of a save (after the first row went in) close the app, open it, «كمّل عليه», review and save. The ticket number is NOT asked again;
+    «الجرد», history of both items: the same ticket number. The next decree gets the next number.
+R2. That resumed invoice has «تم صرف علاج شهر …» ONCE over all its rows (the «كشف» row when there is one). An invoice that was not cut short has it once too.
+R3. «رصيد افتتاحي», wrong fixed code (`2222`): the message says that UPA refused the codes, not that the item's data are wrong; nothing is added; what was typed for the items is still there;
+    pressing «ضيفهم على UPA» again shows the fixed code's box EMPTY (nothing refused is kept). With `1111` each item is added ONCE, and the next time the box holds the right code.
+R4. On the same page «1/202812», «1/2128» and a price of 100000 or more are refused at the box in clear words and «ضيفهم على UPA» does not go on; «1/2028» and 12.5 are taken.
+R5. Decree …08 with 3208, «سيبه» on the warning about the kind of diabetes: on «مراجعة قبل الحفظ» it does not say that diabetes got no treatment.
+R6. Decree …04, and …02 after its invoice was made: the pending invoice is named near the TOP of the dispense page.
 N1. «اخصم الزيادة» (review of الكلى): 0 as the quantity has to be refused with «اكتب الكمية»; letters and more than the balance too; the right number comes off once.
-N2. «رصيد افتتاحي»: with the codes' question open nothing is written yet; a wrong fixed code (`2222`) is refused in clear words, what was typed for the items is still there, and the next try adds each item ONCE.
-N3. An item set to 0 on that page is left for later and is not asked about again in the same round.
 N4. After every write read the balances of the pretend site («افتح موقع UPA», «محتويات المخزن»): before ± the quantity, exactly once.
 
 ## Missions. Yours, by persona, in this order; when they are done, whatever your persona would try next
-- layla (Android): U1, U2, U3, N2, N3, U7.
-- olga (Android): U4, N1, U5, U9, U8.
-- felipe (Android): S1, S2, S3, S9 with S7, S5.
-- amira (iPhone): U1, U2, N2, U3, U4, N1.
-- noah (iPhone): S1, S2, S3, S9, S5, S10.
+- layla (Android): U1 up to «رصيد افتتاحي», R3, R4, U6, U10.
+- olga (Android): S11, S13, S14, S12.
+- felipe (Android): S2 with R1 and R2, R5, R6 with S4, S8, S10.
+- amira (iPhone): U1, R3, R4, U2, U3, U4, N1.
+- noah (iPhone): S1, S2 with R1 and R2, S3, R5, R6, S10.
 S1. Login (once with a wrong password). Decree …01: add 3470 and 2786, distribute for 3 months. Expected 9 strips each: 135 and 180, no «كشف», title of the
    invoice = patient's name + three months. Go through the review, save on the site («تعبئة»/save button), watch the progress, and look at the
    receipt it opens. Then «الجرد»: سيدوفاج 26 and كونكور 21, once.

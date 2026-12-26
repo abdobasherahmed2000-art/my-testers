@@ -11,13 +11,12 @@ final class OpenDraft {
     /** As it stands on the page now. */
     func now(_ units: Int) -> Opening {
         var o = from; o.qty = units; o.batch = text(batch); o.made = Upa.date(text(made), end: false); o.exp = Upa.date(text(exp), end: true)
-        let p = Decimal(exact: text(price).replacingOccurrences(of: "٫", with: ".").replacingOccurrences(of: ",", with: "."))
-        o.price = p.flatMap { $0 > 0 ? $0.plain : nil } ?? ""
+        o.price = Upa.price(text(price))
         o.gtin = text(gtin); o.form = form; o.origin = origin; return o
     }
     /** What still stops it, a date that is none among them. */
     func faults() -> String {
-        now(0).missing.map { m in (m == "تاريخ الإنتاج" && !text(made).isEmpty) || (m == "تاريخ الانتهاء" && !text(exp).isEmpty) ? "\(m) (المكتوب مش تاريخ)" : m }.joined(separator: "، ")
+        now(0).missing.map { m in (m == "تاريخ الإنتاج" && !text(made).isEmpty) || (m == "تاريخ الانتهاء" && !text(exp).isEmpty) ? "\(m) (المكتوب مش تاريخ)" : m == "السعر" && !text(price).isEmpty ? "\(m) (المكتوب مش سعر)" : m }.joined(separator: "، ")
     }
 }
 private func full(_ d: Day?) -> String { d.map { "\($0.day)/\($0.month)/\($0.year)" } ?? "" }
@@ -115,8 +114,8 @@ extension UpaModel {
             }
             let sure = fit.filter { $0.store == s }
             let same: @MainActor () -> Bool = { let ls = self.lines(); return sure.allSatisfy { d in ls.first { $0.group == d.line.group }.map { Upa.moved(d.from.qty, d.line, $0) == d.from.qty } ?? false } }
-            self.codes(s, first.map { $0.o }) { changing in
-                self.add(s, first.map { $0.o }, changing, same, no: { why in self.showOpening(again(picked), none, run, "ما اتضافش حاجة: \(why)") }) { rs in
+            self.codes(s, first.map { $0.o }) { fixed, changing in
+                self.add(s, first.map { $0.o }, fixed, changing, same, no: { why in self.showOpening(again(picked), none, run, "ما اتضافش حاجة: \(why)") }) { rs in
                     let good = Array(rs.prefix { $0.done }); var landed = 0
                     for case let .known(q, _) in good { landed += q.lines.count }
                     let left = Array(first.dropFirst(landed)) + rest, went = Array(first.prefix(landed))
@@ -141,8 +140,8 @@ extension UpaModel {
         }
     }
 
-    /** The admin's two codes: the fixed one is kept in the Keychain, the changing one is typed every time. */
-    private func codes(_ s: Depot, _ items: [Opening], _ go: @escaping @MainActor (String) -> Void) {
+    /** The admin's two codes: the fixed one is kept in the Keychain once UPA took it, the changing one is typed every time. */
+    private func codes(_ s: Depot, _ items: [Opening], _ go: @escaping @MainActor (String, String) -> Void) {
         var fixed: UpaBox? = nil, changing: UpaBox? = nil
         dialog("رصيد افتتاحي في \(s.label)", yes: "ضيف", body: { form in
             for o in items { form.note("• \(o.name): \(o.qty) · تشغيلة \(o.batch) · ينتهي \(o.exp.map { my($0) } ?? "")", .primary, 14) }
@@ -153,12 +152,12 @@ extension UpaModel {
             let a = f.typed, b = ArabicDigits.toAscii(c.text).trimmedK
             if a.isEmpty { f.error = "اكتبه"; return false }
             if b.isEmpty { c.error = "اكتبه"; return false }
-            self.keepCode(a); go(b); return true
+            go(a, b); return true
         })
     }
 
     /** The site's own windows, one after the other, under the app's page: its codes, the items, and the four questions. Nothing is added before the last of them. */
-    private func add(_ s: Depot, _ items: [Opening], _ changing: String, _ same: @escaping @MainActor () -> Bool, no: @escaping @MainActor (String) -> Void, _ then: @escaping @MainActor ([Outcome]) async throws -> Void) {
+    private func add(_ s: Depot, _ items: [Opening], _ fixed: String, _ changing: String, _ same: @escaping @MainActor () -> Bool, no: @escaping @MainActor (String) -> Void, _ then: @escaping @MainActor ([Outcome]) async throws -> Void) {
         final class Out { var rs: [Outcome]? = nil }
         need(UpaPages.OPENING, "رصيد افتتاحي") {
             let out = Out(), was = Dictionary(grouping: (self.rows ?? []).filter { $0.store == s }) { $0.code }.mapValues { $0.sum { $0.qty } } // what the quantities were made from
@@ -168,7 +167,8 @@ extension UpaModel {
                 let door = await self.web.opening("door", [J(s.id)]); if !door.ok { return no(door.error) }
                 let name = door.data
                 self.step("بكتب الكودين", 20)
-                let pin = await self.web.opening("codes", [.str(self.code), .str(changing)]); if !pin.ok { return no(pin.error) }
+                let pin = await self.web.opening("codes", [.str(fixed), .str(changing)]); if !pin.ok { return no(pin.error) }
+                self.keepCode(fixed) // a refused one is not kept
                 // the codes' question may have stood open for long: the colleagues' side once more, after them because the changing code lives half a minute
                 if !(try await self.sheet(30)) { return no("\(self.noSheet). جرّب تاني") }
                 if !same() { return no("رصيد البرنامج اتغيّر وإنت بتكتب الكود. دوس تاني والكمية هتتظبط") }
