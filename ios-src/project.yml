@@ -4,7 +4,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.8.4"
+    MARKETING_VERSION: "0.8.5"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   SMCHelperUPA:
@@ -15,7 +15,7 @@ targets:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.smchelper.sim
-        MARKETING_VERSION: "0.9.1"
+        MARKETING_VERSION: "0.9.3"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: UPA
     sources:
       - path: App

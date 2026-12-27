@@ -23,7 +23,7 @@ extension Optional where Wrapped == Day {
     static func before(_ a: Day?, _ b: Day?) -> Bool { switch (a, b) { case (nil, nil): return false; case (nil, _): return true; case (_, nil): return false; case let (x?, y?): return x < y } }
 }
 
-/** المستخدم's six stores on UPA: goods arrive in the main one and move by «نقل عهدة» to the two pharmacies. */
+/** عبودة's six stores on UPA: goods arrive in the main one and move by «نقل عهدة» to the two pharmacies. */
 public enum Depot: Int, Codable, CaseIterable {
     case N_MAIN = 9001, N_OUT = 9002, N_IN = 9003, K_MAIN = 9004, K_OUT = 9005, K_IN = 9006
     public var id: Int { rawValue }

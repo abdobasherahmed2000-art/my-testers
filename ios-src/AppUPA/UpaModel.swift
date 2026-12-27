@@ -411,7 +411,7 @@ final class UpaModel: ObservableObject {
             guard let rows = rows else {
                 let his = stopped; stopped = false
                 box.note(his ? "القراية وقفت، فأرصدة \(custody.label) لسه ما اتقرتش من UPA" : "ما قدرتش أقرا أرصدة \(custody.label) من UPA", his ? .orange : .red, 15)
-                if !his { box.note("الحساب لازم يكون شايف المخازن التلاتة: \(Depot.of(custody).map { $0.label }.joined(separator: "، "))", .secondary, 14) }
+                if !his { box.note("السبب: \(desk.why)", .secondary, 14) }
                 box.main("حاول تاني") { self.reread() }
                 box.button("افتح الموقع") { self.sitePage(UpaPages.OPENING) }
                 return

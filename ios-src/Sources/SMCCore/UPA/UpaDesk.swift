@@ -58,21 +58,32 @@ public final class UpaDesk {
         self.site = site; self.store = store; self.now = now; self.pause = pause
     }
 
+    /** Why the last [read] gave nothing. */
+    public private(set) var why = ""
+    private func no(_ what: String) -> [UpaRow]? { why = what; return nil }
+    private func said(_ a: Answer) -> String { a.error.isEmpty ? "رد مش مفهوم" : a.error }
+
     public func read(_ c: Custody) async -> [UpaRow]? { await read(Depot.of(c)) }
 
     /** All batches of [stores]. nil = one of them could not be read, or is not among this account's stores: it would look empty, and empty is not «taken off». */
     private func read(_ stores: [Depot]) async -> [UpaRow]? {
         let a = await site.call(UpaDesk.STORES, .obj([("offset", J(0)), ("limit", J(1000))]), ["id", "can_approve"])
-        guard a.ok, let list = a.data.all({ ($0.n("id"), $0.s("can_approve") == "true") }) else { return nil }
+        guard a.ok, let list = a.data.all({ ($0.n("id"), $0.s("can_approve") == "true") }) else { return no("قايمة المخازن: " + said(a)) }
         openings = Set(list.filter { $0.1 }.map { $0.0 })
         var out: [UpaRow] = []
-        for s in stores { guard list.contains(where: { $0.0 == s.id }), let rows = await batches(s) else { return nil }; out += rows }
+        for s in stores {
+            guard list.contains(where: { $0.0 == s.id }) else { return no("الحساب ده مش شايف مخزن \(s.label)") }
+            guard let rows = await batches(s) else { return nil }
+            out += rows
+        }
         return out
     }
     private func batches(_ s: Depot) async -> [UpaRow]? {
         let a = await site.call(UpaDesk.BALANCE, .obj([("gtin", .null), ("warehouse_id", J(s.id)), ("trade_name", .null), ("fk_custdy_type_id", J(2)), ("fk_product_id", .null),
             ("deaprtment_id", J(1)), ("expdate", .null), ("offset", J(0)), ("limit", J(1000))]), UpaDesk.FIELDS) // «deaprtment» is the site's own spelling
-        guard a.ok, let rows = Upa.rows(a.data, s), rows.count >= a.length else { return nil }
+        guard a.ok else { return no("\(s.label): " + said(a)) }
+        guard let rows = Upa.rows(a.data, s) else { return no("\(s.label): " + (Upa.unread(a.data, s).map { "صف «\($0)» مش مقري" } ?? "رد مش مفهوم")) }
+        guard rows.count >= a.length else { return no("\(s.label): وصل \(rows.count) صف من \(a.length)") }
         return rows.map { var r = $0; r.code = store.supply(r.code); return r }
     }
 

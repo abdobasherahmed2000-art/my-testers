@@ -478,6 +478,11 @@ public enum Upa {
     public static func incoming(_ permit: Int, _ line: Int, _ qty: Int, _ link: UpaLink, _ item: StockItem, _ day: Day, _ by: String, _ at: Int64) -> Movement? {
         qty <= 0 || qty % link.units != 0 ? nil : Movement("\(FROM)\(permit)|\(line)", day, link.custody, link.key, item.name, item.unit, .IN, qty / link.units, by: by, at: at)
     }
+    /** The name on the first row that [rows] can't read. */
+    static func unread(_ data: J, _ store: Depot) -> String? {
+        guard case let .arr(xs) = data else { return nil }
+        return xs.first { rows(.arr([$0]), store) == nil }?.s("trade_name")
+    }
     /** A store's rows as UPA sent them. nil = one of them could not be read: no balance at all rather than a wrong one. */
     public static func rows(_ data: J, _ store: Depot) -> [UpaRow]? {
         data.all { o in

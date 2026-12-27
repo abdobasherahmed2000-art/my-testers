@@ -364,7 +364,7 @@
       };
     }) });
   };
-  // After «اضافة فاتورة»: المستخدم opens the new receipt number in #hospDecreeReceiptTblId (/HospDecreeReceipts/Details/<id>).
+  // After «اضافة فاتورة»: عبودة opens the new receipt number in #hospDecreeReceiptTblId (/HospDecreeReceipts/Details/<id>).
   // Receipt ids only grow, so the newest is the largest.
   SMC.newestReceiptHref = function () {
     const t = document.getElementById('hospDecreeReceiptTblId');
@@ -498,7 +498,7 @@
     const unit = Number(ascii(p.total)) / (Number(ascii(p.qty)) || 1);
     const rowNums = r => all('td', r).map(c => clean(tx(c))).concat(all('input[type=number]', r).map(i => i.value)).map(Number).filter(n => !isNaN(n) && n > 0);
     const row = hit.find(r => rowNums(r).some(n => Math.abs(n - unit) < 0.001)) || hit[0];
-    // the row's own checkbox (first cell) must be ticked, as المستخدم does by hand, or إضافة adds nothing
+    // the row's own checkbox (first cell) must be ticked, as عبودة does by hand, or إضافة adds nothing
     const cb = row.querySelector('input.dt-checkboxes') || row.querySelector('input[type=checkbox]');
     if (cb && !tick(t, cb)) return J({ ok: false, error: 'not_checked' });
     // on a phone the table is "responsive": DataTables moves the hidden cells' real inputs into a child row

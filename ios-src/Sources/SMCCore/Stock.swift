@@ -148,6 +148,19 @@ public enum Stock {
         return x
     }
 
+    /**
+     * The movements when what a held dispense takes changes: [outs] = all it takes now, [was] = the ids it took before. Only the
+     * difference moves, so a row taken already is not taken twice.
+     */
+    public static func hold(_ moves: [Movement], _ outs: [Movement], _ was: [String], _ at: Int64) -> [Movement] {
+        let all = live(moves), ids = Set(all.map { $0.id }), known = Set(moves.map { $0.id })
+        let back = was.filter { o in !outs.contains { $0.id == o } }.compactMap { o -> Movement? in
+            guard var r = all.first(where: { $0.id.hasPrefix(o) && !ids.contains(REV + $0.id) }) else { return nil }
+            r.id = REV + r.id; r.qty = -r.qty; r.at = at; return r
+        }
+        return back + outs.filter { !was.contains($0.id) }.map { m in var n = m; n.id = idFor(m.id, moves + back); return n }.filter { !known.contains($0.id) }
+    }
+
     static let EDITS = Rx(#"((?:\|e\d{10,})+)$"#)
     /** Two phones changed the same movement before either saw the other's change: the last change counts, not both. */
     static func olderEdits(_ moves: [Movement]) -> Set<String> {

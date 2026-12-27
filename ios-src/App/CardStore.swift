@@ -2,7 +2,7 @@ import Foundation
 
 /**
  * Port of CardActivity's companion: the user's card in a file, shared with every phone through the الجرد sheet
- * (المستخدم 11/12: «عاوز التعديل يسمع عند الكل»). Same TSV and same sheet calls as Android, so both apps share one card.
+ * (عبودة 11/12: «عاوز التعديل يسمع عند الكل»). Same TSV and same sheet calls as Android, so both apps share one card.
  */
 @MainActor
 enum CardStore {

@@ -97,27 +97,50 @@ extension AppModel {
 
     // MARK: rows saved on the site
 
+    func stockDecree(_ p: Prepared) -> String { decreeIdOf(p.decreeHref) ?? decreeKey(p) }
+
+    /** The decree's ticket number of today: the one it has, or asked for now. */
+    func dayTicket(_ decree: String, _ c: Custody) async -> Int? {
+        let day = Day.today()
+        if let t = Stock.ticketOf(stockTickets, decree, day) { return t }
+        let t = await askTicket(c, "N", day)
+        if let t { stockTickets = Stock.withTicket(stockTickets, decree, day, t) }
+        return t
+    }
+
+    /** كلى: the ticked items leave الجرد. nil = «رجوع», offered only with [back]. */
+    func tick(_ names: [String], _ on: [Bool], back: Bool) async -> [Bool]? {
+        await withCheckedContinuation { (k: CheckedContinuation<[Bool]?, Never>) in
+            show(Prompt(title: "الكلى: علّم على اللي يتخصم من الجرد", ok: { _ in }, cancel: back ? { k.resume(returning: nil) } : nil,
+                        ticks: names, on: on, okTicks: { k.resume(returning: $0) }))
+        }
+    }
+
     /**
      * The save hooks with each row the site saved taken off الجرد at once, invoice or not. The day's ticket number is asked
      * first, and the same decree keeps it that day. Returns the hooks and the ticket, for آخر القرارات.
+     * [taken] are off الجرد already. كلى: عبودة ticks which of the rest leave it (27/12); what was left out stays so for «كمّل».
      */
-    func stockHooks(_ p: Prepared, _ rows: [SiteRow], _ dispensed: Day) async -> (DispenseFlow.Hooks, Int?) {
+    func stockHooks(_ p: Prepared, _ rows: [SiteRow], _ dispensed: Day, taken: Set<SiteRow> = []) async -> (DispenseFlow.Hooks, Int?) {
         var h = hooks()
         // the كشف is no stock item
-        if !stock.configured || rows.allSatisfy({ $0.scope == DispenseFlow.PROC }) { return (h, nil) }
-        let decree = decreeIdOf(p.decreeHref) ?? decreeKey(p), day = Day.today()
-        var ticket = Stock.ticketOf(stockTickets, decree, day)
-        if ticket == nil { ticket = await askTicket(custodyOf(p), "N", day); if let t = ticket { stockTickets = Stock.withTicket(stockTickets, decree, day, t) } }
-        let t = ticket
+        let asked = stock.configured ? rows.filter { $0.scope != DispenseFlow.PROC && !taken.contains($0) } : []
+        if p.kidney != nil && !asked.isEmpty {
+            let on = await tick(asked.map { r in "\(r.name): \(r.qty)" + (r.date.map { " · \($0.day)/\($0.month)" } ?? "") }, asked.map { !notTaken.contains($0) }, back: false) ?? []
+            notTaken = Set(zip(asked, on).filter { !$0.1 }.map { $0.0 })
+        } else { notTaken = [] }
+        let out = Set(asked).subtracting(notTaken)
+        if out.isEmpty { return (h, nil) }
+        let t = await dayTicket(stockDecree(p), custodyOf(p))
         h.onSaving = { row, before in
-            await MainActor.run { row.scope == DispenseFlow.PROC || self.stock.saving(self.movementOf(p, row, t, dispensed), before) }
+            await MainActor.run { !out.contains(row) || self.stock.saving(self.movementOf(p, row, t, dispensed), before) }
         }
         h.onDropped = { row in
-            await MainActor.run { if row.scope != DispenseFlow.PROC { self.stock.notSaved(self.movementOf(p, row, t, dispensed).id) } }
+            await MainActor.run { if out.contains(row) { self.stock.notSaved(self.movementOf(p, row, t, dispensed).id) } }
         }
         h.onSaved = { row in
             await MainActor.run {
-                if row.scope == DispenseFlow.PROC { return }
+                if !out.contains(row) { return }
                 if !self.stock.saved(self.movementOf(p, row, t, dispensed)) { self.log("الجرد: \(row.name) اتحفظ على الموقع، بس الموبايل ما قدرش يسجله (المساحة مليانة؟)") }
                 self.stockTick += 1
             }
@@ -131,15 +154,18 @@ extension AppModel {
 
     /** نفقة: deducted on the day it is entered, even with an older dispense date; كلى: on the dispense date of each row. */
     func movementOf(_ p: Prepared, _ row: SiteRow, _ ticket: Int?, _ dispensed: Day) -> Movement {
-        let c = custodyOf(p), lineDay = row.date ?? dispensed
+        movementOf(stockDecree(p), custodyOf(p), p.context.patientName.trimmedK, row, ticket, dispensed)
+    }
+    func movementOf(_ decree: String, _ c: Custody, _ patient: String, _ row: SiteRow, _ ticket: Int?, _ dispensed: Day) -> Movement {
+        let lineDay = row.date ?? dispensed
         let e = CardTable.findAll(row.code).first { $0.name == row.name } ?? CardTable.find(row.code)
         let units = Stock.unitsPerPack(c, row.code, e?.unitsPerStrip ?? 1)
-        let base = stockIdPrefix(decreeIdOf(p.decreeHref) ?? decreeKey(p), lineDay, row.qty, row.total) + "\(row.code)|\(row.name)"
+        let base = stockIdPrefix(decree, lineDay, row.qty, row.total) + "\(row.code)|\(row.name)"
         return Movement(base,
                         c == .KIDNEY ? lineDay : Day.today(), c, Stock.keyFor(row.code, row.name, stock.all, stock.items, c), row.name,
                         Stock.defaultUnit(units), .OUT, Stock.packs(row.qty, units), ticket: ticket, by: Names.by, at: StockSync.now(),
                         // البيومين: the patient's name beside its ticket in the تمهيدي
-                        patient: row.code == Stock.ALBUMIN ? p.context.patientName.trimmedK : "")
+                        patient: row.code == Stock.ALBUMIN ? patient : "")
     }
 
     /** The app closed right after «حفظ»: the decree's own rows say whether the item went in, so الجرد follows the site. */
@@ -250,6 +276,6 @@ extension AppModel {
         if what.isEmpty { return }
         stock.damaged = false; CardStore.damaged = false
         ask("⚠ ملف تالف على الموبايل", "ملف \(what.joined(separator: " و")) على الموبايل ده ما اتقراش كله. الملف التالف متشال على جنب وما اتمسحش، واللي على الشيت هينزل لوحده مع النت.\n\n" +
-            "أي حاجة اتسجلت هنا ولسه ما اترفعتش ممكن تكون ناقصة: راجع آخر حركات في الجرد وبلّغ المستخدم.", [DialogButton(label: "تمام")])
+            "أي حاجة اتسجلت هنا ولسه ما اترفعتش ممكن تكون ناقصة: راجع آخر حركات في الجرد وبلّغ عبودة.", [DialogButton(label: "تمام")])
     }
 }

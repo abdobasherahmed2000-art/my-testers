@@ -246,7 +246,7 @@ public enum DispenseFlow {
         guard let req = request(p, lines, durationDays, today) else { return nil }
         let base = DispenseCyclePlanner.plan(req)
         let priced = lines.enumerated().filter { $0.element.entry.packPrice != nil }
-        // the user's choice wins. «لنفاذ المبلغ» only when the money left does not buy one more pack of the item (المستخدم 26/12),
+        // the user's choice wins. «لنفاذ المبلغ» only when the money left does not buy one more pack of the item (عبودة 26/12),
         // not when he lowered it himself
         let fixed = priced.enumerated().map { i, x -> CyclePlanLine in
             let l = x.element
@@ -412,6 +412,10 @@ public enum DispenseFlow {
         return RunReport(saved: saved, problems: [])
     }
 
+    /** No medicine at all = no كشف and no invoice (عبودة 27/12), unless its medicines are saved on the page or in the pending invoice already. */
+    public static func worthSaving(_ p: Prepared, _ rows: [SiteRow]) -> [SiteRow] { rows.allSatisfy { $0.scope == PROC } && p.savedBefore.isEmpty && !p.addToPending ? [] : rows }
+    public static let NOTHING_GIVEN = "مفيش أصناف اتصرفت، فمش هيتحفظ كشف ولا فاتورة"
+
     /** Only a monthly invoice over what is already saved: no new rows, saved rows on the page, and no invoice pending. */
     public static func invoiceOnly(_ p: Prepared, _ rows: [SiteRow], _ makeInvoice: Bool = true) -> Bool {
         makeInvoice && rows.isEmpty && !p.savedBefore.isEmpty && !p.addToPending && !p.hasPending
@@ -526,6 +530,18 @@ public enum DispenseFlow {
         }
     }
 
+    /** What is kept of a dispense on a closed decree: one for each date of [rows], oldest first; the invoice waits for the last one. */
+    public static func toHold(_ decree: String, _ date: Day, _ months: String, _ rows: [SiteRow], _ stage: Int, _ invoice: Bool, _ on: Day,
+                              decreeId: String = "", kidney: Bool = false, patient: String = "") -> [HeldDispense] {
+        let days = Set(rows.map { $0.date ?? date }).sorted()
+        return days.map { d in
+            HeldDispense(decree: decree, date: d, months: months,
+                         rows: rows.filter { ($0.date ?? date) == d }.map { HeldRow(scope: $0.scope, code: $0.code, name: $0.name, qty: $0.qty, total: $0.total, note: $0.note, pickFirst: $0.pickFirst) },
+                         lastCheck: on, stage: stage, invoice: invoice && d == days.last, decreeId: decreeId, kidney: kidney, patient: patient)
+        }
+    }
+    public static func rowOf(_ r: HeldRow) -> SiteRow { SiteRow(r.scope, r.code, r.name, r.qty, r.total, r.note, pickFirst: r.pickFirst) }
+
     /** An earlier try whose invoice went in unseen: every row of the held dispense is in the pending invoice. */
     public static func heldDone(_ p: Prepared, _ rows: [SiteRow], _ date: Day) -> Bool {
         p.hasPending && !rows.isEmpty && alreadyOnPage(rows, p.pendingLines, date).count == rows.count
@@ -538,14 +554,14 @@ public enum DispenseFlow {
         return q
     }
 
-    /** Said, never stopped: the second dispense before its day, or a kidney month the patient already had. */
-    public static func earlyNotes(_ p: Prepared, _ dates: [Day]) -> [String] {
+    /** Said, never stopped: the second dispense before its day, or a kidney month the patient already had. [held]: the dates kept for a closed decree. */
+    public static func earlyNotes(_ p: Prepared, _ dates: [Day], _ held: [Day] = []) -> [String] {
         if p.kidney == nil {
             guard p.stage == 2, !p.addToPending, let start = p.context.startDate, let first = dates.min() else { return [] }
             let wait = DecreeRules.daysUntilSecondDispense(start, first)
             return wait > 0 ? ["لسه ميعاد الصرفية التانية ما جاش: فاضل \(wait) يوم"] : []
         }
-        let given = savedDates(p.savedBefore + (p.addToPending ? [] : p.pendingLines)) + p.past.filter { !p.addToPending || !$0.pending }.compactMap { $0.dispenseDate }
+        let given = savedDates(p.savedBefore + (p.addToPending ? [] : p.pendingLines)) + p.past.filter { !p.addToPending || !$0.pending }.compactMap { $0.dispenseDate } + held
         return Set(dates.map { KidneyRules.month($0) }).intersection(given.map { KidneyRules.month($0) }).sorted()
             .map { "المريض صارف كلى قبل كده في شهر \($0.month)/\($0.year)" }
     }

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>SMC — محاكاة</title>
-<!-- A stand-in for the decrees' site, for the testers of the simulation copy only (المستخدم 26/12: «نسخه كامله simulation copy من البرنامج كله»).
+<!-- A stand-in for the decrees' site, for the testers of the simulation copy only (عبودة 26/12: «نسخه كامله simulation copy من البرنامج كله»).
      Every patient, number and price in it is invented. One file is every page: it draws what its address asks for, with the ids smc.js uses. -->
 <style>
 *{box-sizing:border-box} body{margin:0;font:15px/1.5 Tahoma,Arial,sans-serif;background:#f3f5f7;color:#1d2b3a} .sim{background:#fff3cd;color:#664d03;padding:6px 16px;font-size:13px}
@@ -19,7 +19,7 @@ const $=q=>document.querySelector(q), all=(q,e)=>Array.from((e||document).queryS
 const NUM=n=>'2026990000'+pad(n), DEC=n=>'/smc/DecreeTreatmentProcedure/Create/'+n;
 
 // ---------------- the invented patients ----------------
-const KEY='smc-sim-2';
+const KEY='smc-sim-3';
 function first(){
   const row=(name,qty,unit,total,day,note)=>({name,qty,unit,total,day,note:note||''});
   const dec=(n,patient,nid,start,value,dx,proc,more)=>Object.assign({id:NUM(n),patient:'مريض تجريبي '+patient,nid,start:ago(start),days:180,value,dx,proc,started:start>5,rows:[],receipts:[]},more);
@@ -38,7 +38,9 @@ function first(){
     dec(10,'عاشر','28810101000090',2,1500,SUGAR,CARE,{lost:true}),
     dec(11,'حداشر','28911111100109',2,1500,SUGAR,CARE,{refuse:true}),
     dec(12,'أول','29001010100018',400,1500,SUGAR,CARE,{receipts:[paid(24050012,'مريض تجريبي أول',ago(390),[row('Bisoprolol 5 mg',90,'tablet',180,ago(390))])]}),
-  ].map(d=>{ d.receipts.forEach(r=>{ const m=+r.day.slice(5,7); const t=`${m} و${m%12+1}و${(m+1)%12+1}`; r.title+=' '+t; r.rows[0].note='تم صرف علاج شهر '+t; }); d.rows.forEach(r=>{ r.note='تم صرف علاج شهر '+ +r.day.slice(5,7); }); return d; })};
+    dec(13,'تلتاشر','27213131300131',40,6000,KID,'جلسات غسيل كلوي وعلاج شهري',{closed:true,receipts:[paid(24060013,'مريض تجريبي تلتاشر',ago(33),[row('Alfacalcidol 1 mcg',90,'capsule',99,ago(33))])]}),
+    dec(14,'أربعتاشر','27414141400140',61,3000,SUGAR,CARE,{closed:true,receipts:[paid(24060014,'مريض تجريبي أربعتاشر',ago(59),[row('Metformin 850 mg',90,'tablet',135,ago(59))])]}),
+  ].map(d=>{ d.receipts.forEach(r=>{ const m=+r.day.slice(5,7); const t=d.dx.startsWith(KID)?`${m}`:`${m} و${m%12+1}و${(m+1)%12+1}`; r.title+=' '+t; r.rows[0].note='تم صرف علاج شهر '+t; }); d.rows.forEach(r=>{ r.note='تم صرف علاج شهر '+ +r.day.slice(5,7); }); return d; })};
 }
 let S; try{ S=JSON.parse(localStorage.getItem(KEY)); }catch(_){} if(!S){ S=first(); keep(); }
 function keep(){ localStorage.setItem(KEY,JSON.stringify(S)); }
@@ -56,7 +58,7 @@ function decreePage(d,receipt){
   if(receipt&&!r) return '<p class="red">الفاتورة غير موجودة</p>';
   return `<input type="hidden" id="DecreeId" value="${d.id.slice(-5)}"><input type="hidden" id="DecreeDate" value="${d.start.slice(5,7)}/${d.start.slice(8)}/${d.start.slice(0,4)}"><input type="hidden" id="DecreeTotalCost" value="${d.value}"><h1>${r?'مراجعة الفواتير - فاتورة رقم '+r.id:'تنفيذ القرار'}</h1>
   ${wait&&!r?'<p class="red">إنتبه! توجد فاتورة معلقة</p>':''}<table id="decreeTable"><tbody><tr><td>رقم القرار:</td><td>${d.id}</td><td>إسم المريض:</td><td>${d.patient}</td></tr><tr><td>التشخيص:</td><td>${d.dx}</td><td>الإجراء:</td><td>${d.proc}</td></tr><tr><td>المدة:</td><td>${d.days} يوم</td><td>تاريخ القرار:</td><td>${dmy(d.start,'-')}</td></tr>${d.dead?`<tr><td colspan="4" class="red">هذه الحالة متوفاة بتاريخ وفاة : ${d.dead}</td></tr>`:''}</tbody></table>
-  <button type="button" id="processingBtn" class="${d.started?'hidden':''}">جارى التنفيذ</button><button type="button" id="stopProcessingBtn" class="${d.started?'':'hidden'}">إلغاء بدء التنفيذ</button>
+  <button type="button" id="processingBtn" class="${d.started?'hidden':''}">جارى التنفيذ</button><button type="button" id="stopProcessingBtn" class="${d.started?'':'hidden'}">إلغاء بدء التنفيذ</button>${r?'':`<button type="button" id="simClosed" style="background:#664d03">للتجربة بس: ${d.closed?'افتح القرار':'اقفل القرار'}</button>`}
   <button type="button" id="drugsBtn">صرف دواء</button><button type="button" id="proceduresBtn">إجراء طبي</button><button type="button" id="itemsBtn">المستلزمات الطبية</button><button type="button" id="monthlyRecieptsBtn">فاتورة شهرية</button>
   ${table('decreeTreatmentProcTable',['الدواء أو الإجراء الطبي','الكمية','التكلفة','تاريخ الصرف','ملاحظات',''],rows.map((x,i)=>[esc(x.name),`${x.qty} ${x.unit}`,money(x.total)+' جنيه',r?dmy(x.day,'-'):x.day,esc(x.note),`<button type="button" class="edit" data-i="${i}">تعديل</button><button type="button" class="off" data-i="${i}">إلغاء</button>`])
     .concat([['قيمة القرار',d.value,'','','',''],['إجمالي تكلفة الإجراءات العلاجية',money(given(d)),'','','',''],['المتبقي',money(left),'','','','']]))}
@@ -91,6 +93,7 @@ function onSearch(){
 function onDecree(d,receipt){
   const rows=receipt?d.receipts.find(r=>r.id===receipt).rows:d.rows, here=location.pathname+location.search;
   $('#processingBtn').onclick=()=>{ d.started=true; keep(); go(); }; $('#stopProcessingBtn').onclick=()=>{ if(given(d)) return alert('لا يمكن الإلغاء بعد الصرف'); d.started=false; keep(); go(); };
+  if($('#simClosed')) $('#simClosed').onclick=()=>{ d.closed=!d.closed; keep(); go(); }; // the ministry's side: what opens and closes a decree
   const openModal=(id,items)=>()=>{ if(!d.started) return alert('يجب بدء التنفيذ أولا'); if(d.closed) return alert('القرار مغلق'); if(!receipt&&pending(d)) return alert('توجد فاتورة معلقة على هذا القرار'); kind=items; setTimeout(()=>$(id).classList.add('on'),200); };
   let kind=ITEMS, cart=[];
   $('#drugsBtn').onclick=openModal('#drugsModal'); $('#proceduresBtn').onclick=openModal('#procsModal',{2:EXAM}); $('#itemsBtn').onclick=openModal('#procsModal',ITEMS);

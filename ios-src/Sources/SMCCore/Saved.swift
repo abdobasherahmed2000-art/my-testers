@@ -62,29 +62,87 @@ public enum DecreeHistory {
     }
 }
 
-/** One row kept for later, as it will be typed on the site. */
-public struct HeldRow: Equatable { public var scope, code, name: String; public var qty: Int; public var total: Decimal; public var note: String; public var pickFirst: Bool }
+/** One row kept for later, as it will be typed on the site. [taken]: already off الجرد, so entering it takes nothing more. */
+public struct HeldRow: Equatable { public var scope, code, name: String; public var qty: Int; public var total: Decimal; public var note: String; public var pickFirst: Bool; public var taken = false }
 
-/** A dispense on a closed («مغلق») decree, held until the decree opens again. */
+/**
+ * A dispense on a closed («مغلق») decree, held until the decree opens again. One decree may hold several, one a date (كلى goes
+ * monthly, 27/12). [opened]: seen open on the site, not entered yet. Once entered it is kept under «e|» for the list of closed
+ * decrees, where [invoice] says whether it has one and [lastCheck] is the day it went in. [ticket]: that of its rows already off
+ * الجرد. [decreeId]: the site's own number of the decree, for the movement ids.
+ */
 public struct HeldDispense: Equatable {
     public var decree: String, date: Day, months: String, rows: [HeldRow], lastCheck: Day
     public var stage = 2
+    public var invoice = true
+    public var ticket: Int? = nil
+    public var decreeId = ""
+    public var kidney = false
+    public var patient = ""
+    public var opened = false
+    public var total: Decimal { rows.reduce(Decimal(0)) { $0 + $1.total } }
 }
 
 public enum ClosedWatch {
     public static let CHECK_EVERY_DAYS = 5
     public static func due(_ list: [HeldDispense], _ today: Day) -> [HeldDispense] { list.filter { !($0.lastCheck.plusDays(CHECK_EVERY_DAYS) > today) } }
-    public static func put(_ list: [HeldDispense], _ h: HeldDispense) -> [HeldDispense] { list.filter { $0.decree != h.decree } + [h] }
-    public static func remove(_ list: [HeldDispense], _ decree: String) -> [HeldDispense] { list.filter { $0.decree != decree } }
-    public static func checked(_ list: [HeldDispense], _ decree: String, _ on: Day) -> [HeldDispense] {
-        list.map { var h = $0; if h.decree == decree { h.lastCheck = on }; return h }
+    public static func same(_ a: HeldDispense, _ b: HeldDispense) -> Bool { a.decree == b.decree && a.date == b.date }
+    public static func put(_ list: [HeldDispense], _ h: HeldDispense) -> [HeldDispense] { remove(list, h) + [h] }
+    public static func remove(_ list: [HeldDispense], _ h: HeldDispense) -> [HeldDispense] { list.filter { !same($0, h) } }
+    /** More given on the date of [old]: its rows and those of [new]; the same item with the same quantity and total stays once. */
+    public static func add(_ old: HeldDispense, _ new: HeldDispense) -> HeldDispense {
+        var h = new; h.ticket = old.ticket
+        h.rows = old.rows + new.rows.filter { n in !old.rows.contains { $0.scope == n.scope && $0.code == n.code && $0.name == n.name && $0.qty == n.qty && $0.total == n.total } }
+        return h
     }
+    /** What [decree] holds besides the dispenses of [dates], oldest first. */
+    public static func others(_ list: [HeldDispense], _ decree: String, _ dates: [Day]) -> [HeldDispense] {
+        list.filter { $0.decree == decree && !dates.contains($0.date) }.sorted { $0.date < $1.date }
+    }
+    /** Those of [others] that no held invoice covers yet: the next invoice takes them too. */
+    public static func waiting(_ others: [HeldDispense]) -> [HeldDispense] { Array(others.reversed().prefix { !$0.invoice }.reversed()) }
+    public static func checked(_ list: [HeldDispense], _ decree: String, _ on: Day) -> [HeldDispense] {
+        list.map { var h = $0; if h.decree == decree { h.lastCheck = on; h.opened = false }; return h }
+    }
+    public static func opened(_ list: [HeldDispense], _ decree: String) -> [HeldDispense] {
+        list.map { var h = $0; if h.decree == decree { h.opened = true }; return h }
+    }
+
+    // «c|» holds only what waits: a version before 0.8.5 would enter a finished one again
+    static let DONE = "e|", KEEP_DAYS = 120
+    static func key(_ h: HeldDispense) -> String { "\(DONE)\(h.decree)|\(h.date.iso)" }
+    public static func done(_ values: (String) -> [String]) -> [HeldDispense] { decode(values(DONE).joined(separator: "\n")) }
+    /** What goes on the sheet when [h] is in, with or without an invoice; an invoice takes the decree's earlier ones too. */
+    public static func finish(_ done: [HeldDispense], _ h: HeldDispense, _ withInvoice: Bool, _ on: Day) -> [String: String] {
+        var out: [String: String] = [:]
+        for d in done where d.lastCheck.plusDays(KEEP_DAYS) < on { out[key(d)] = "" }
+        if withInvoice { out.merge(invoiced(done, h.decree)) { _, n in n } }
+        var e = h; e.invoice = withInvoice; e.lastCheck = on; e.opened = false
+        out[key(h)] = encode([e])
+        return out
+    }
+    public static func invoiced(_ done: [HeldDispense], _ decree: String) -> [String: String] {
+        var out: [String: String] = [:]
+        for d in done where d.decree == decree && !d.invoice { var e = d; e.invoice = true; out[key(d)] = encode([e]) }
+        return out
+    }
+    public static func forget(_ h: HeldDispense) -> [String: String] { [key(h): ""] }
     static let bad = Rx("[\t\n\u{1e}\u{1f}]")
+    private static func encodeRow(_ r: HeldRow) -> String {
+        let f: [String] = [r.scope, r.code, r.name, String(r.qty), r.total.plain, r.note, r.pickFirst ? "true" : "false", r.taken ? "1" : "0"]
+        return f.map { bad.replace($0, " ") }.joined(separator: "\u{1f}")
+    }
     public static func encode(_ list: [HeldDispense]) -> String {
-        list.map { h in
-            [h.decree, h.date.iso, h.months, h.lastCheck.iso, String(h.stage),
-             h.rows.map { r in [r.scope, r.code, r.name, String(r.qty), r.total.plain, r.note, r.pickFirst ? "true" : "false"].map { bad.replace($0, " ") }.joined(separator: "\u{1f}") }
-                .joined(separator: "\u{1e}")].joined(separator: "\t")
+        list.map { h -> String in
+            var f: [String] = [h.decree, h.date.iso, h.months, h.lastCheck.iso, String(h.stage)]
+            f.append(h.rows.map(encodeRow).joined(separator: "\u{1e}"))
+            f.append(h.invoice ? "1" : "0")
+            f.append(h.ticket.map { String($0) } ?? "")
+            f.append(h.decreeId)
+            f.append(h.kidney ? "1" : "0")
+            f.append(bad.replace(h.patient, " "))
+            f.append(h.opened ? "1" : "0")
+            return f.joined(separator: "\t")
         }.joined(separator: "\n")
     }
     public static func decode(_ text: String) -> [HeldDispense] {
@@ -95,9 +153,10 @@ public enum ClosedWatch {
             for r in f[5].components(separatedBy: "\u{1e}") where !r.isEmpty {
                 let c = r.components(separatedBy: "\u{1f}")
                 guard c.count >= 7, let q = Int(c[3]), let t = Decimal(exact: c[4]) else { return nil }
-                rows.append(HeldRow(scope: c[0], code: c[1], name: c[2], qty: q, total: t, note: c[5], pickFirst: c[6].lowercased() == "true"))
+                rows.append(HeldRow(scope: c[0], code: c[1], name: c[2], qty: q, total: t, note: c[5], pickFirst: c[6].lowercased() == "true", taken: c.getOrNull(7) == "1"))
             }
-            return HeldDispense(decree: f[0], date: d, months: f[2], rows: rows, lastCheck: lc, stage: st)
+            return HeldDispense(decree: f[0], date: d, months: f[2], rows: rows, lastCheck: lc, stage: st, invoice: f.getOrNull(6) != "0", ticket: f.getOrNull(7).flatMap { Int($0) },
+                                decreeId: f.getOrNull(8) ?? "", kidney: f.getOrNull(9) == "1", patient: f.getOrNull(10) ?? "", opened: f.getOrNull(11) == "1")
         }
     }
 }

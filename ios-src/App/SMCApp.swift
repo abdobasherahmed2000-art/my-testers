@@ -56,6 +56,7 @@ struct RootView: View {
                         case .done: DoneView()
                         case .inventory: InventoryView()
                         case .card: CardView()
+                        case .held: HeldView()
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     // while the site is being written only the step's own questions answer
@@ -231,7 +232,7 @@ struct SearchView: View {
                     }
                 }
             }
-            if !m.held.isEmpty { Button { m.showHeld() } label: { Text("قرارات مغلقة مستنية (\(m.held.count))").modifier(Wide()) }.buttonStyle(.bordered).padding(.top, 12) }
+            if !m.held.isEmpty || !m.doneHeld.isEmpty { Button { m.screen = .held } label: { Text("القرارات المغلقة" + (m.held.isEmpty ? "" : " (\(m.held.count) مستنية)")).modifier(Wide()) }.buttonStyle(.bordered).padding(.top, 12) }
             Button { m.screen = .inventory } label: { Text("الجرد").bold().modifier(Wide()) }.buttonStyle(.bordered).padding(.top, 12)
             #if UPA
             UpaButton()
@@ -272,7 +273,8 @@ struct PromptBox: View {
     @State private var text: String
     @State private var error: String? = nil
     @FocusState private var focused: Bool
-    init(p: Prompt) { self.p = p; _text = State(initialValue: p.text) }
+    @State private var on: [Bool]
+    init(p: Prompt) { self.p = p; _text = State(initialValue: p.text); _on = State(initialValue: p.on) }
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).ignoresSafeArea()
@@ -280,13 +282,19 @@ struct PromptBox: View {
                 Text(p.title).font(.headline).accessibilityAddTraits(.isHeader)
                 if !p.message.isEmpty { Text(p.message).font(.subheadline).multilineTextAlignment(.center) }
                 if !p.placeholder.isEmpty { Text(p.placeholder).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+                if !p.ticks.isEmpty {
+                    ScrollView {
+                        VStack(spacing: 4) { ForEach(p.ticks.indices, id: \.self) { i in Toggle(p.ticks[i], isOn: $on[i]).frame(minHeight: 44) } }
+                    }.frame(height: min(CGFloat(p.ticks.count) * 56, 340))
+                } else {
                 TextField("", text: $text).font(p.number ? .title2 : .body).foregroundStyle(Color.primary).textFieldStyle(.roundedBorder)
                     .keyboardType(p.number ? .numberPad : .default).modifier(Digits(on: p.number)).focused($focused)
                     .accessibilityLabel(p.title).accessibilityHint(p.placeholder)
+                }
                 if let e = error { Text(e).font(.subheadline).foregroundStyle(.red) }
                 HStack {
                     if let c = p.cancel { Button { close { c() } } label: { Text("رجوع").modifier(Wide()) }.buttonStyle(.bordered) }
-                    Button { let t = text; error = p.wrong(t); if error == nil { close { p.ok(t) } } } label: { Text("تمام").bold().modifier(Wide()) }.buttonStyle(.borderedProminent)
+                    Button { if !p.ticks.isEmpty { let a = on; close { p.okTicks(a) }; return }; let t = text; error = p.wrong(t); if error == nil { close { p.ok(t) } } } label: { Text("تمام").bold().modifier(Wide()) }.buttonStyle(.borderedProminent)
                 }
             }
             .padding(20).frame(maxWidth: 360)
@@ -294,10 +302,51 @@ struct PromptBox: View {
             .padding(24)
             .accessibilityAddTraits(.isModal)
         }
-        .onAppear { focused = true }
+        .onAppear { focused = p.ticks.isEmpty }
     }
     private func close(_ then: @escaping () -> Void) { focused = false; m.prompt = nil; DispatchQueue.main.async { then() } }
 }
+
+/** Every dispense that met a closed decree, by where it stands; the same list on every phone (عبودة 27/12). */
+struct HeldView: View {
+    @EnvironmentObject var m: AppModel
+    var body: some View {
+        let held = m.held, done = m.doneHeld
+        Page(title: "القرارات المغلقة", back: { m.screen = .search }) {
+            if !held.isEmpty { Button { m.checkHeld(force: true) } label: { Text("افحص المستنية دلوقتي").bold().modifier(Wide()) }.buttonStyle(.borderedProminent).disabled(m.busy) }
+            if held.isEmpty && done.isEmpty { Text("مفيش صرفات على قرارات مغلقة").foregroundStyle(.secondary) }
+            part("اتفتح، لسه ما اتسجلش", .orange, held.filter { $0.opened }, false)
+            part("مغلق، محفوظ على الجهاز", .red, held.filter { !$0.opened }, false)
+            part("اتسجل من غير فاتورة", .blue, done.filter { !$0.invoice }, true)
+            part("اتسجل بفاتورة", .green, done.filter { $0.invoice }, true)
+        }
+        .task { if await m.stock.refreshIfOlder(5) { m.stockTick += 1 } }
+    }
+
+    @ViewBuilder private func part(_ title: String, _ color: Color, _ list: [HeldDispense], _ entered: Bool) -> some View {
+        if !list.isEmpty {
+            Text("\(title) (\(list.count))").font(.headline).foregroundStyle(color).padding(.top, 8)
+            ForEach(list.sorted { ($0.decree, $0.date.iso) < ($1.decree, $1.date.iso) }, id: \.listId) { h in
+                Button { if entered { m.doneMenu(h) } else { m.heldMenu(h) } } label: {
+                    Card(tint: color) {
+                        HStack { Text(h.decree).font(.headline); Spacer(); if h.kidney { Text("كلى").bold().foregroundStyle(.blue) } }
+                        if !h.patient.isEmpty { Text(h.patient).font(.subheadline.bold()) }
+                        Text(line(h, entered)).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func line(_ h: HeldDispense, _ entered: Bool) -> String {
+        let items = h.rows.filter { $0.scope != DispenseFlow.PROC }
+        var parts = ["صرف \(h.date.dmy)", "\(h.rows.count) صف بـ \(h.total.fixed(2)) ج", entered ? "اتسجل \(h.lastCheck.dmy)" : "آخر فحص \(h.lastCheck.dmy)"]
+        if !entered && m.stock.configured && !items.isEmpty { parts.append("مخصوم من الجرد \(items.filter { $0.taken }.count) من \(items.count)") }
+        return parts.joined(separator: "  ·  ")
+    }
+}
+
+extension HeldDispense { var listId: String { "\(decree)|\(date.iso)" } }
 
 struct ResultsView: View {
     @EnvironmentObject var m: AppModel
@@ -419,7 +468,8 @@ struct DispenseView: View {
         }
         let live = m.lines.filter { !$0.declined && !$0.unavailable && $0.packs > 0 }.map { $0.date ?? m.today }
         if p.pendingHref() != nil && !p.pendingLines.isEmpty { Text("⚠ ليه فاتورة معلقة رقم \(p.pendingReceipt?.receipt ?? "")؛ أصنافها تحت").bold().foregroundStyle(.orange) }
-        ForEach(DispenseFlow.earlyNotes(p, live.isEmpty ? [m.today] : live), id: \.self) { Text("⚠ \($0)").bold().foregroundStyle(.orange) }
+        let dates = live.isEmpty ? [m.today] : live
+        ForEach(DispenseFlow.earlyNotes(p, dates, m.heldBeside(p, dates).map { $0.date }), id: \.self) { Text("⚠ \($0)").bold().foregroundStyle(.orange) }
         PastCard(p: p, plan: plan)
         if plan.delayMonths > 0 { Text("تأخير \(plan.delayDays) يوم = اتخصم \(plan.delayMonths) شهر").font(.footnote).foregroundStyle(.orange) }
 
@@ -567,13 +617,14 @@ struct ReviewView: View {
                 Text(p.context.patientName.ifBlank("اسم المريض مش ظاهر في الصفحة")).font(.title3.bold())
                 Text("قرار \(m.decreeKey(p)) · صرف \(m.today.dmy)").font(.footnote).foregroundStyle(.secondary)
                 Card {
-                    Text(p.addToPending ? "بيتضاف على الفاتورة المعلقة (من غير فاتورة جديدة)" :
+                    let nothing = s.rows.isEmpty && !s.invoiceOnly && s.plan.allowedMonths > 0
+                    Text(nothing ? DispenseFlow.NOTHING_GIVEN : p.addToPending ? "بيتضاف على الفاتورة المعلقة (من غير فاتورة جديدة)" :
                          !s.makeInvoice && p.kidney != nil && !s.kidneyMonths.isEmpty ? "من غير فاتورة دلوقتي: شهر \(s.kidneyMonths.count) من \(KidneyRules.INVOICE_EVERY)" :
                          !s.makeInvoice ? "حفظ بس، من غير فاتورة" :
                          s.months.isBlankK ? "مفيش شهور مسموحة" :
                          s.invoiceOnly ? "مفيش أصناف جديدة: فاتورة على المحفوظ — اسم المريض + \(s.months)" :
                          "عنوان الفاتورة: اسم المريض + \(s.months)")
-                    if !p.addToPending && m.runReport == nil {
+                    if !p.addToPending && m.runReport == nil && (!nothing || !p.savedBefore.isEmpty) {
                         HStack {
                             Chip(text: (s.makeInvoice ? "اعمل فاتورة: أيوه" : "اعمل فاتورة: لأ، حفظ بس") + " ⇄", color: s.makeInvoice ? .primary : .orange) { m.invoiceChoice = !s.makeInvoice }
                             if s.makeInvoice { Chip(text: "الشهور ✎", color: m.titleMonths != nil ? .orange : .primary) { monthsEdit = true } }
@@ -596,7 +647,7 @@ struct ReviewView: View {
                         }
                     }.buttonStyle(.plain)
                 }
-                if s.rows.isEmpty && !s.invoiceOnly { Text(s.plan.generatedNote.ifBlank(DispenseCyclePlanner.NO_DISPENSE_NOTE)).foregroundStyle(.orange) }
+                if s.rows.isEmpty && !s.invoiceOnly && s.plan.allowedMonths == 0 { Text(s.plan.generatedNote.ifBlank(DispenseCyclePlanner.NO_DISPENSE_NOTE)).foregroundStyle(.orange) }
                 if let r = m.runReport {
                     Text(r.ok ? "اتحفظ: \(r.saved.joined(separator: "، "))" : "اتوقف:").bold().foregroundStyle(r.ok ? .green : .red)
                     if !r.ok {
@@ -609,8 +660,8 @@ struct ReviewView: View {
                     Button { m.newDecree() } label: { Text("قرار جديد").modifier(Wide()) }.buttonStyle(.bordered)
                 } else if p.closed {
                     Text("القرار مغلق: الحساب ده للصرف بس، ومش هيتدخل على الموقع دلوقتي.").bold().foregroundStyle(.orange)
-                    // only a due dispense is held: nothing due / finished gives no rows, so no button
-                    if !s.blocked && !s.rows.isEmpty { Button { m.holdClosed(p, s.rows, s.months) } label: { Text("احفظها لحد ما القرار يتفتح").bold().modifier(Wide()) }.buttonStyle(.borderedProminent) }
+                    // nothing to give, or a finished decree, has no rows, so no button
+                    if !s.blocked && !s.rows.isEmpty { Button { m.holdClosed(p, s.rows, s.months, s.makeInvoice) } label: { Text("احفظها لحد ما القرار يتفتح").bold().modifier(Wide()) }.buttonStyle(.borderedProminent).disabled(m.busy) }
                 } else {
                     Button { m.screen = .dispense } label: { Text("رجوع للكميات").modifier(Wide()) }.buttonStyle(.bordered)
                 }

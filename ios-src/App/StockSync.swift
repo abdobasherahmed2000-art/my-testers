@@ -201,14 +201,20 @@ final class StockSync {
         return o
     }
 
-    /** Keeps [ms] on the phone at once (the balance moves now), then tries to send everything waiting. */
-    func add(_ ms: [Movement]) async -> Added {
+    /** Keeps [ms] on the phone at once (the balance moves now); [flush] sends them. false = the phone could not save them. */
+    func keep(_ ms: [Movement]) -> Bool {
         let known = Set((moves + queue).map { $0.id })
         let fresh = ms.filter { !known.contains($0.id) }
-        if !fresh.isEmpty {
-            queue += fresh
-            if !save() { let ids = Set(fresh.map { $0.id }); queue.removeAll { ids.contains($0.id) }; return .NOT_SAVED }
-        }
+        if fresh.isEmpty { return true }
+        queue += fresh
+        if save() { return true }
+        let ids = Set(fresh.map { $0.id }); queue.removeAll { ids.contains($0.id) }
+        return false
+    }
+
+    /** [keep], then tries to send everything waiting. */
+    func add(_ ms: [Movement]) async -> Added {
+        if !keep(ms) { return .NOT_SAVED }
         return await flush() ? .SENT : .WAITING
     }
 

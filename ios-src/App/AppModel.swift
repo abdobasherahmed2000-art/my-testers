@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-enum Screen { case login, search, results, preparing, dispense, review, done, inventory, card }
+enum Screen { case login, search, results, preparing, dispense, review, done, inventory, card, held }
 
 struct DialogButton { var label: String; var role: ButtonRole? = nil; var action: () -> Void = {} }
 struct Dialog: Identifiable { let id = UUID(); var title: String; var message: String; var buttons: [DialogButton] }
@@ -9,6 +9,10 @@ struct Dialog: Identifiable { let id = UUID(); var title: String; var message: S
 struct Prompt: Identifiable { let id = UUID(); var title: String; var message = ""; var placeholder = ""; var text = ""; var number = true; var ok: (String) -> Void; var cancel: (() -> Void)? = nil
     /** What to fix in the typed text, said in the box itself; nil = fine. */
     var wrong: (String) -> String? = { _ in nil }
+    /** A list to tick in place of the box; [okTicks] gets the answers. */
+    var ticks: [String] = []
+    var on: [Bool] = []
+    var okTicks: ([Bool]) -> Void = { _ in }
     static let needsNumber: (String) -> String? = { ArabicDigits.wholeError($0) }
 }
 
@@ -100,6 +104,10 @@ final class AppModel: ObservableObject {
     @Published var doneProblems: [String] = []
     /** Decrees invoiced in this run of the app: their new invoice shows as pending, which is no warning. */
     var invoicedThisRun = Set<String>()
+    /** كلى: the rows of the last save that were left on الجرد. */
+    var notTaken = Set<SiteRow>()
+    /** «المتبقي» of the opened decree as the site has it, before the held dispenses are taken off it. */
+    var siteRemaining: Decimal? = nil
 
     init() {
         engine.onLog = { [weak self] m in self?.log(m) }; keepSessionAlive()
@@ -312,12 +320,12 @@ final class AppModel: ObservableObject {
         case .ok(var p):
             if let c = currentStep { stepState[c] = 2 }
             p.closed = closed
-            let start = p.context.startDate
-            let wait = closed && p.stage == 2 && start != nil ? DecreeRules.daysUntilSecondDispense(start!, today) : 0
-            if wait > 0 {
-                prepFail = "القرار مغلق على الموقع، ولسه ميعاد الصرفية التانية ما جاش: فاضل \(wait) يوم (أول صرف \(start!.dmy))"
-                log(prepFail!); return
-            }
+            // عبودة 27/12: closed never stops the dispense; early or a second time in a month is only said (earlyNotes)
+            siteRemaining = p.context.remaining
+            // the site does not know the held dispenses, so their money is still in its «المتبقي»
+            if let r = siteRemaining { p.context.remaining = heldBeside(p, [today]).reduce(r) { $0 - $1.total } }
+            // the invoice of an entered one may be made on the site or by a colleague
+            if doneHeld.contains(where: { $0.decree == decreeKey(p) && !$0.invoice && DispenseFlow.heldDone(p, $0.rows.map(DispenseFlow.rowOf), $0.date) }) { heldInvoiced(decreeKey(p)) }
             let next = { if p.hasPending && !closed && !self.invoicedThisRun.contains(self.decreeKey(p)) { self.askPending(p) } else { self.startDispense(p) } }
             settleSaving(p) { if p.context.deceased { self.askDeceased(p, next) } else { next() } }
         case .failed(_, let reason):
@@ -558,9 +566,10 @@ final class AppModel: ObservableObject {
         // no new item while rows wait on the decree page = an invoice over them (no كشف of its own)
         let overSaved = lines.isEmpty && !p.savedBefore.isEmpty && !p.addToPending && p.exam != true
         var noMonth = plan; noMonth.monthNote = ""
-        let rows = reviewRows ?? (overSaved ? [] : DispenseFlow.siteRows(DispenseFlow.monthNoted(p) ? noMonth : plan, lines, extraNotes: extraNotes))
+        let rows = reviewRows ?? (overSaved ? [] : DispenseFlow.worthSaving(p, DispenseFlow.siteRows(DispenseFlow.monthNoted(p) ? noMonth : plan, lines, extraNotes: extraNotes)))
+        let held = heldBeside(p, rows.map { $0.date ?? today })
         let kidneyMonths = p.kidney != nil && (plan.allowedMonths > 0 || rows.isEmpty)
-            ? KidneyRules.pendingMonths(p.savedBefore + rows.compactMap { $0.date?.iso }, rows.isEmpty ? nil : today) : []
+            ? KidneyRules.pendingMonths(p.savedBefore + ClosedWatch.waiting(held).map { $0.date.iso } + rows.compactMap { $0.date?.iso }, rows.isEmpty ? nil : today) : []
         let makeInvoice = invoiceChoice ?? (rows.isEmpty || p.kidney == nil || kidneyMonths.isEmpty || KidneyRules.invoiceDue(kidneyMonths, plan.remainingDays))
         let invoiceOnly = DispenseFlow.invoiceOnly(p, rows, makeInvoice)
         let months = titleMonths ?? (p.kidney != nil ? KidneyRules.invoiceMonths(kidneyMonths)
@@ -570,7 +579,10 @@ final class AppModel: ObservableObject {
         var warnings: [String] = []
         if after < 0 { warnings.append("الكميات أكبر من الرصيد") }
         if p.context.remaining == nil { warnings.append("المتبقي في القرار غير معروف؛ الحساب على قيمة القرار كلها، فراجعه من الموقع") }
-        if runReport == nil && !rows.isEmpty { warnings += DispenseFlow.earlyNotes(p, rows.map { $0.date ?? today }) }
+        if runReport == nil && !rows.isEmpty { warnings += DispenseFlow.earlyNotes(p, rows.map { $0.date ?? today }, held.map { $0.date }) }
+        if !held.isEmpty {
+            warnings.append("محفوظ على نفس القرار كمان: " + held.map { "صرف \($0.date.dmy) (\($0.total.fixed(2)) ج)" }.joined(separator: "، ") + ". لو دي تصحيح ليها، شيل القديمة من «القرارات المغلقة»")
+        }
         // more than الجرد holds is said before the save, and can go on; after the save the balance is already less
         if runReport == nil {
             warnings += lines.filter { !$0.declined && !$0.unavailable && $0.packs > 0 }.compactMap { l in
@@ -684,7 +696,7 @@ final class AppModel: ObservableObject {
     private func afterRun(_ p: Prepared, _ r: DispenseFlow.RunReport, _ day: Day, ticket: Int? = nil) async {
         runReport = r
         invoiced = r.saved.contains { $0.hasPrefix("الفاتورة الشهرية") }
-        if r.ok && invoiced { invoicedThisRun.insert(decreeKey(p)) }
+        if r.ok && invoiced { invoicedThisRun.insert(decreeKey(p)); heldInvoiced(decreeKey(p)) }
         // only items the site saved go to the history
         let saved = lines.filter { !$0.declined && !$0.unavailable && $0.packs > 0 && (r.ok || r.saved.contains($0.entry.name)) }
         if !saved.isEmpty {
@@ -822,8 +834,8 @@ extension AppModel {
 
     // MARK: shared steps
 
-    /** Pieces of a row side by side; each keeps its own direction («135.00 جنيه» beside «23-12-2026»). */
-    static func pieces(_ xs: [String]) -> String { xs.map { "\u{2068}\($0)\u{2069}" }.joined(separator: "  ·  ") }
+    /** Pieces of a row side by side, from right to left. The mark before each keeps «135.00 جنيه» off «23-12-2026». */
+    static func pieces(_ xs: [String]) -> String { xs.map { "\u{200F}\($0)" }.joined(separator: "  ·  ") }
     static func rowText(_ row: J) -> String { row["cells"].items.map { $0.str }.joined(separator: " · ") }
 
     /** The rows of the open page; nil when its table is not there. */
@@ -981,10 +993,10 @@ extension AppModel {
 extension AppModel {
     var held: [HeldDispense] { ClosedWatch.decode(stock.withPrefix("c|").joined(separator: "\n")) }
     /** Shared on the sheet: only the decrees that changed go up, "" = no longer held. */
-    @discardableResult private func saveHeld(_ list: [HeldDispense]) -> Bool {
-        let before = Dictionary(held.map { ($0.decree, $0) }, uniquingKeysWith: { a, _ in a }), now = Dictionary(list.map { ($0.decree, $0) }, uniquingKeysWith: { a, _ in a })
-        var change: [String: String] = [:]
-        for (d, h) in now where before[d] != h { change["c|\(d)"] = ClosedWatch.encode([h]) }
+    @discardableResult private func saveHeld(_ list: [HeldDispense], also: [String: String] = [:]) -> Bool {
+        let before = Dictionary(grouping: held, by: { $0.decree }), now = Dictionary(grouping: list, by: { $0.decree })
+        var change = also
+        for (d, h) in now where before[d] != h { change["c|\(d)"] = ClosedWatch.encode(h) }
         for d in before.keys where now[d] == nil { change["c|\(d)"] = "" }
         let kept = stock.stage(change)
         if !kept { log("الحفظ على الموبايل ما نجحش (المساحة مليانة؟)") }
@@ -992,71 +1004,155 @@ extension AppModel {
         return kept
     }
 
-    func holdClosed(_ p: Prepared, _ rows: [SiteRow], _ months: String) {
-        // shortcut: a held dispense keeps one date; kidney lines of other months are held only after removing them
-        if rows.contains(where: { $0.date != nil }) { log("القرار مغلق: احفظ شهر واحد بس (شيل الأصناف اللي ليها تاريخ تاني)"); return }
-        let h = HeldDispense(decree: decreeKey(p), date: today, months: months,
-                             rows: rows.map { HeldRow(scope: $0.scope, code: $0.code, name: $0.name, qty: $0.qty, total: $0.total, note: $0.note, pickFirst: $0.pickFirst) },
-                             lastCheck: Day.today(), stage: p.stage)
-        if !saveHeld(ClosedWatch.put(held, h)) { failedToHold(); return }
-        log("اتحفظت. هفحص القرار كل \(ClosedWatch.CHECK_EVERY_DAYS) أيام لما تفتح البرنامج، ولما يتفتح هقولك تدخلها بتاريخ \(today.dmy)")
+    /** The other dispenses kept for this closed decree, besides those of [dates]. */
+    func heldBeside(_ p: Prepared, _ dates: [Day]) -> [HeldDispense] { p.closed ? ClosedWatch.others(held, decreeKey(p), dates) : [] }
+    var doneHeld: [HeldDispense] { ClosedWatch.done { stock.withPrefix($0) } }
+    func heldInvoiced(_ decree: String) {
+        let change = ClosedWatch.invoiced(doneHeld, decree)
+        if change.isEmpty { return }
+        stock.stage(change); stockTick += 1; Task { await self.stock.flush() }
+    }
+
+    func holdClosed(_ p: Prepared, _ rows: [SiteRow], _ months: String, _ invoice: Bool) {
+        let new = DispenseFlow.toHold(decreeKey(p), today, months, rows, p.stage, invoice, Day.today(), decreeId: stockDecree(p), kidney: p.kidney != nil, patient: p.context.patientName.trimmedK)
+        let there = held.filter { o in new.contains { ClosedWatch.same(o, $0) } }
+        if there.isEmpty { job { await self.keepHeld(p, new, add: false) }; return }
+        ask("محفوظ على القرار صرفة بنفس التاريخ", there.flatMap { $0.rows }.map { "• \($0.name): \($0.qty)" }.joined(separator: "\n") +
+            "\n\nتضيف الجديد عليها ولا تبدّلها بيه؟ (الصنف المكرر بنفس الكمية والإجمالي بيتحسب مرة واحدة)", [
+            DialogButton(label: "ضيف عليها") { self.job { await self.keepHeld(p, new, add: true) } },
+            DialogButton(label: "بدّلها") { self.job { await self.keepHeld(p, new, add: false) } },
+            DialogButton(label: "رجوع", role: .cancel),
+        ])
+    }
+
+    /** نفقة leaves الجرد on the day it is given, before the site has it; كلى: عبودة ticks what leaves now (27/12). */
+    private func keepHeld(_ p: Prepared, _ new: [HeldDispense], add: Bool) async {
+        let all = held
+        var kept = add ? new.map { h in all.first { ClosedWatch.same($0, h) }.map { ClosedWatch.add($0, h) } ?? h } : new
+        let sum = kept.reduce(all) { ClosedWatch.put($0, $1) }.filter { $0.decree == decreeKey(p) }.reduce(Decimal(0)) { $0 + $1.total }
+        if let left = siteRemaining, sum > left { log("المحفوظ على القرار (\(sum.fixed(2)) ج) أكبر من المتبقي (\(left.fixed(2)) ج): قلّل كمية قبل الحفظ"); return }
+        if stock.configured {
+            if p.kidney != nil {
+                guard let t = await askTaken(kept, fresh: true) else { return }
+                kept = t
+            } else {
+                for i in kept.indices { for j in kept[i].rows.indices { kept[i].rows[j].taken = kept[i].rows[j].scope != DispenseFlow.PROC } }
+            }
+        }
+        // stay on this screen when it was not saved, so nothing is lost silently
+        if !(await takeHeld(kept)) { failedToHold(); return }
+        let out = kept.reduce(0) { $0 + $1.rows.filter { $0.taken }.count }
+        log("اتحفظت، واتخصم من الجرد \(out) صنف. هفحص القرار كل \(ClosedWatch.CHECK_EVERY_DAYS) أيام لما تفتح البرنامج، ولما يتفتح هقولك تدخلها بتاريخ \(kept.map { $0.date.dmy }.joined(separator: " و"))")
         newDecree()
+    }
+
+    /** كلى: which rows are off الجرد; nil = gone back. [fresh]: rows not decided yet start ticked. */
+    private func askTaken(_ hs: [HeldDispense], fresh: Bool) async -> [HeldDispense]? {
+        let rows = hs.flatMap { h in h.rows.filter { $0.scope != DispenseFlow.PROC }.map { (h.date, $0) } }
+        if rows.isEmpty { return hs }
+        guard let on = await tick(rows.map { d, r in "\(r.name): \(r.qty)" + (hs.count > 1 ? " · \(d.day)/\(d.month)" : "") }, rows.map { fresh || $0.1.taken }, back: true) else { return nil }
+        var out = hs, n = 0
+        for i in out.indices { for j in out[i].rows.indices where out[i].rows[j].scope != DispenseFlow.PROC { out[i].rows[j].taken = on[n]; n += 1 } }
+        return out
+    }
+
+    /** Saves [hs] with الجرد following their «taken» rows. false = the phone could not; done again, nothing is taken twice. */
+    private func takeHeld(_ hs: [HeldDispense]) async -> Bool {
+        func custody(_ h: HeldDispense) -> Custody { h.kidney ? .KIDNEY : .NAFAQA }
+        func outs(_ h: HeldDispense, _ ticket: Int?) -> [Movement] {
+            h.rows.filter { $0.taken }.map { movementOf(h.decreeId, custody(h), h.patient, DispenseFlow.rowOf($0), ticket, h.date) }
+        }
+        let old = held.filter { o in hs.contains { ClosedWatch.same(o, $0) } }
+        let was = old.flatMap { outs($0, $0.ticket) }.map { $0.id }
+        var ticket = old.compactMap { $0.ticket }.first
+        if ticket == nil, let h = hs.first, hs.flatMap({ outs($0, nil) }).contains(where: { !was.contains($0.id) }) { ticket = await dayTicket(h.decreeId, custody(h)) }
+        let t = ticket
+        if !stock.keep(Stock.hold(stock.all, hs.flatMap { outs($0, t) }, was, StockSync.now())) { return false }
+        stockTick += 1
+        return saveHeld(hs.reduce(held) { l, h in var n = h; n.ticket = t; return ClosedWatch.put(l, n) })
     }
 
     private func failedToHold() { ask("ما اتحفظتش", "⚠ الموبايل ما قدرش يحفظ الصرفة (المساحة مليانة؟). فضّي مساحة وجرب تاني؛ الأصناف لسه قدامك.", [DialogButton(label: "تمام")]) }
 
-    func showHeld() {
-        let list = held
-        ask("قرارات مغلقة مستنية", "", list.map { h in
-            DialogButton(label: "\(h.decree) · صرف \(h.date.dmy) · \(h.rows.count) صف · آخر فحص \(h.lastCheck.dmy)") {
-                self.confirm("تشيله؟", "\(h.decree): الصرفة دي مش هتتدخل على الموقع.", yes: "شيله") { self.saveHeld(ClosedWatch.remove(self.held, h.decree)) }
-            }
-        } + [DialogButton(label: "افحص دلوقتي") { self.checkHeld(force: true) }, DialogButton(label: "رجوع", role: .cancel)])
+    func heldMenu(_ h: HeldDispense) {
+        var acts = [DialogButton(label: "افحص القرار ده دلوقتي") { self.checkHeld(force: true, only: h.decree) }]
+        // كلى: what is off الجرد can change until the decree opens (عبودة 27/12: «هتظبط آخر يوم»)
+        if h.kidney && !h.decreeId.isEmpty && stock.configured {
+            acts.append(DialogButton(label: "الخصم من الجرد") { self.job {
+                guard let t = await self.askTaken([h], fresh: false) else { return }
+                if await self.takeHeld(t) { self.log("الجرد اتظبط على اللي علّمت عليه") } else { self.log("الحفظ على الموبايل ما نجحش (المساحة مليانة؟)") }
+            } })
+        }
+        acts.append(DialogButton(label: "شيلها من القايمة", role: .destructive) {
+            self.confirm("تشيلها؟", "\(h.decree): صرفة \(h.date.dmy) مش هتتدخل على الموقع." + (h.rows.contains { $0.taken } ? "\nاللي اتخصم منها من الجرد هيفضل مخصوم." : ""), yes: "شيلها") { self.saveHeld(ClosedWatch.remove(self.held, h)) }
+        })
+        ask("\(h.decree) · صرف \(h.date.dmy)", "", acts + [DialogButton(label: "رجوع", role: .cancel)])
+    }
+
+    func doneMenu(_ h: HeldDispense) {
+        ask("\(h.decree) · صرف \(h.date.dmy)", "", [
+            DialogButton(label: "افتح القرار") { self.search(h.decree, "") },
+            DialogButton(label: "شيلها من القايمة", role: .destructive) { self.stock.stage(ClosedWatch.forget(h)); self.stockTick += 1; Task { await self.stock.flush() } },
+            DialogButton(label: "رجوع", role: .cancel),
+        ])
     }
 
     /** Reads each held decree's row in the search list (every 5 days, or now when [force]). */
-    func checkHeld(force: Bool) {
-        let due = force ? held : ClosedWatch.due(held, Day.today())
+    func checkHeld(force: Bool, only: String? = nil) {
+        let due = (force ? held : ClosedWatch.due(held, Day.today())).filter { only == nil || $0.decree == only }
         if due.isEmpty || busy { return }
         job {
-            var opened: [(HeldDispense, RowDto)] = []
-            for h in due {
-                self.log("بفحص القرار المغلق \(h.decree)...")
-                guard case .found(let rows) = await self.engine.search(number: h.decree, nid: "") else { continue }
+            var opened: [([HeldDispense], RowDto)] = []
+            for decree in due.map({ $0.decree }).distinctK() {
+                self.log("بفحص القرار المغلق \(decree)...")
+                guard case .found(let rows) = await self.engine.search(number: decree, nid: "") else { continue }
                 // only the row with this exact decree number; never another decree
-                let exact = rows.filter { $0.cells.contains { ArabicDigits.normalize($0) == h.decree } }
-                guard exact.count == 1, let row = exact.first else { self.log("\(h.decree): نتيجة البحث مش واضحة؛ هيتفحص تاني بعدين"); continue }
-                if row.closed { self.saveHeld(ClosedWatch.checked(self.held, h.decree, Day.today())) } else { opened.append((h, row)) }
+                let exact = rows.filter { $0.cells.contains { ArabicDigits.normalize($0) == decree } }
+                guard exact.count == 1, let row = exact.first else { self.log("\(decree): نتيجة البحث مش واضحة؛ هيتفحص تاني بعدين"); continue }
+                if row.closed { self.saveHeld(ClosedWatch.checked(self.held, decree, Day.today())) }
+                else { self.saveHeld(ClosedWatch.opened(self.held, decree)); opened.append((ClosedWatch.others(self.held, decree, []), row)) }
             }
             self.log(opened.isEmpty ? "القرارات المغلقة لسه مغلقة" : "\(opened.count) قرار اتفتح")
-            for (h, row) in opened {
-                self.confirm("القرار \(h.decree) اتفتح ✓", "تدخل الصرفة اللي اتعملت يوم \(h.date.dmy) على الموقع؟\n" +
-                    h.rows.map { "• \($0.name): \($0.qty) بـ \($0.total.plain)" }.joined(separator: "\n") + "\nالفاتورة: اسم المريض + \(h.months)", yes: "ادخلها") {
-                    self.job(lock: true) { await self.enterHeld(h, row) }
-                }
+            for (hs, row) in opened where !hs.isEmpty {
+                let text = hs.map { h in
+                    "تدخل الصرفة اللي اتعملت يوم \(h.date.dmy) على الموقع؟\n" + h.rows.map { "• \($0.name): \($0.qty) بـ \($0.total.plain)" }.joined(separator: "\n") +
+                        (h.invoice ? "\nالفاتورة: اسم المريض + \(h.months)" : "\nمن غير فاتورة")
+                }.joined(separator: "\n\n")
+                self.confirm("القرار \(hs[0].decree) اتفتح ✓", text, yes: "ادخلها") { self.job(lock: true) { await self.enterHeld(hs, row) } }
             }
         }
     }
 
-    /** [sure]: already seen that the site marks the patient as deceased. */
-    func enterHeld(_ h: HeldDispense, _ row: RowDto, sure: Bool = false) async {
+    /** The held dispenses of one opened decree, oldest first; one that did not go in stops those after it. [sure]: as in [enterOne]. */
+    func enterHeld(_ hs: [HeldDispense], _ row: RowDto, sure: Bool = false) async {
+        for (i, h) in hs.enumerated() {
+            let goOn = { self.job(lock: true) { await self.enterHeld(Array(hs[i...]), row, sure: true) } }
+            if !(await enterOne(h, row, sure: sure, goOn)) { return }
+        }
+    }
+
+    /** true = all of it is in. [sure]: already seen that the site marks the patient as deceased; if not, [goOn] is the yes to it. */
+    private func enterOne(_ h: HeldDispense, _ row: RowDto, sure: Bool, _ goOn: @escaping () -> Void) async -> Bool {
         let href = row.decreeHref.ifBlank("/smc/DecreeTreatmentProcedure/Create/\(h.decree)")
         let r = await DispenseFlow.prepare(site, href, row.invoicesHref, listValue: Decimal(exact: row.value), listRemaining: Decimal(exact: row.remaining), onStep: { _ in })
-        guard case .ok(let prep) = r else { if case .failed(_, let why) = r { log("\(h.decree): \(why)") }; return }
+        guard case .ok(var prep) = r else { if case .failed(_, let why) = r { log("\(h.decree): \(why)") }; return false }
+        // the type given by hand when it was held
+        if !h.decreeId.isEmpty { prep.kidney = h.kidney ? (prep.kidney ?? .TREATMENT) : nil }
         if prep.context.deceased && !sure {
-            confirm("⚠ المريض متوفى", "\(deceasedText(prep)).\nتكمّل إدخال الصرفة القديمة؟", yes: "كمّل برضه") { self.job(lock: true) { await self.enterHeld(h, row, sure: true) } }
-            return
+            confirm("⚠ المريض متوفى", "\(deceasedText(prep)).\nتكمّل إدخال الصرفة القديمة؟", yes: "كمّل برضه", goOn)
+            return false
         }
         // an invoice there already may be a colleague's, or this very dispense from an earlier try
-        if prep.linesUnread || prep.pastUnread { log("\(h.decree): الأصناف أو الفواتير ما اتقرتش كلها، فما دخلتش حاجة؛ هتفضل محفوظة"); return }
-        let rows = h.rows.map { SiteRow($0.scope, $0.code, $0.name, $0.qty, $0.total, $0.note, pickFirst: $0.pickFirst) }
+        if prep.linesUnread || prep.pastUnread { log("\(h.decree): الأصناف أو الفواتير ما اتقرتش كلها، فما دخلتش حاجة؛ هتفضل محفوظة"); return false }
+        let rows = h.rows.map(DispenseFlow.rowOf)
         let before = DispenseFlow.heldDone(prep, rows, h.date)
         if prep.hasPending && !before {
-            ask("القرار \(h.decree) عليه فاتورة معلقة", "ما دخلتش حاجة. بص عليها من الموقع: لو هي نفس الصرفة دي، شيلها من «قرارات مغلقة مستنية».", [DialogButton(label: "تمام")]); return
+            ask("القرار \(h.decree) عليه فاتورة معلقة", "ما دخلتش حاجة. بص عليها من الموقع: لو هي نفس الصرفة دي، شيلها من «القرارات المغلقة».", [DialogButton(label: "تمام")]); return false
         }
         settleSaving(prep)
         if !before { await startHeldProcessing(prep) }
-        let (hk, ticket) = await stockHooks(prep, rows, h.date)
+        let (hk, given) = await stockHooks(prep, rows, h.date, taken: Set(h.rows.filter { $0.taken }.map(DispenseFlow.rowOf)))
+        let ticket = given ?? h.ticket
         let report: DispenseFlow.RunReport
         if before {
             // its invoice went in unseen: nothing to enter, only الجرد follows (a row taken off before is not taken off again)
@@ -1064,12 +1160,13 @@ extension AppModel {
             report = DispenseFlow.RunReport(saved: rows.map { $0.name } + ["الفاتورة الشهرية (من قبل)"], problems: [])
         } else {
             // resume, not run: rows of this dispense already on the decree page (an earlier try that stopped) are skipped
-            report = await DispenseFlow.resume(site, DispenseFlow.heldStart(prep, rows, h.date), rows, h.months, h.date, pick: { l, c in await self.pickSaved(l, c) }, hooks: hk)
+            report = await DispenseFlow.resume(site, DispenseFlow.heldStart(prep, rows, h.date), rows, h.months, h.date, makeInvoice: h.invoice, pick: { l, c in await self.pickSaved(l, c) }, hooks: hk)
         }
         stockFlush()
         // the held dispense stays on the phone until all of it, invoice included, went in
-        if report.ok { saveHeld(ClosedWatch.remove(held, h.decree)); invoicedThisRun.insert(h.decree) }
-        else if !report.saved.isEmpty { log("\(h.decree): اتحفظ جزء؛ الصرفة لسه في القائمة — دوس «قرارات مغلقة مستنية» وبعدين «افحص دلوقتي»، واللي اتحفظ مش هيتكرر") }
+        let withInvoice = report.saved.contains { $0.hasPrefix("الفاتورة الشهرية") }
+        if report.ok { saveHeld(ClosedWatch.remove(held, h), also: ClosedWatch.finish(doneHeld, h, withInvoice, Day.today())); if withInvoice { invoicedThisRun.insert(h.decree) } }
+        else if !report.saved.isEmpty { log("\(h.decree): اتحفظ جزء؛ الصرفة لسه في القائمة — دوس «القرارات المغلقة» وبعدين «افحص دلوقتي»، واللي اتحفظ مش هيتكرر") }
         let went = rows.filter { r in r.scope != DispenseFlow.PROC && (report.ok || report.saved.contains(r.name)) }
         if !went.isEmpty {
             saveHistory(HistoryEntry(h.decree, prep.stage, h.date.iso, went.map { r in
@@ -1079,6 +1176,7 @@ extension AppModel {
         }
         prepared = prep; runReport = report; doneProblems = report.ok ? [] : report.problems + (report.saved.isEmpty ? [] : ["اللي اتحفظ: \(report.saved.joined(separator: "، "))"])
         screen = .done
+        return report.ok
     }
 }
 
